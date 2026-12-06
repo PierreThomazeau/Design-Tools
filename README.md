@@ -10,8 +10,11 @@ synthese/
   insights.md     ← pain points, besoins, verbatims
   personas/
   journeys/
+  ost.md          ← opportunity solution tree
 templates/        ← modèles de chaque livrable
-.claude/commands/ ← /interview /synthese /persona /journey /inspi
+.claude/commands/ ← /interview /synthese /persona /journey /ost /inspi
+src/              ← le site (Next.js + three.js)
+demo/             ← contenu fictif pour prévisualiser le site
 CLAUDE.md         ← règles et conventions pour Claude
 ```
 
@@ -22,3 +25,20 @@ CLAUDE.md         ← règles et conventions pour Claude
 3. Générer : `/persona` puis `/journey julie premiere-commande`
 
 Chaque livrable cite ses sources (interview + verbatim exact).
+
+## Le site
+
+Le repo se lit aussi comme un site : un ordinateur rétro en 3D, et une disquette par skill
+(Recherche, Synthèse, UX, Stratégie, UI). On insère une disquette, l'écran affiche la vue :
+interview snapshots, insights, personas, customer journeys, opportunity solution tree, inspirations.
+
+```bash
+npm install
+npm run dev     # lit le vrai contenu du repo
+npm run demo    # lit demo/ (contenu fictif) pour voir le site rempli
+```
+
+Déploiement : projet Vercel relié à ce repo, framework Next.js, aucun réglage particulier.
+Chaque push sur `main` reconstruit le site avec le contenu à jour.
+
+![Accueil](docs/site/accueil.png)

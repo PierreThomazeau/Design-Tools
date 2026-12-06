@@ -15,6 +15,10 @@ tags: []
 ## Points marquants
 - 
 
+## Opportunités
+<!-- Besoins, pain points, désirs, formulés du point de vue du participant. Alimentent synthese/ost.md. -->
+- 
+
 ## Verbatims clés
 > « citation exacte »
 
