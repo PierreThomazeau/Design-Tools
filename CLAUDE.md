@@ -13,6 +13,7 @@ Réponds et écris en **français**.
 | `synthese/insights.md` | Base d'insights : pain points, besoins, motivations, verbatims tagués. | Claude (`/synthese`) |
 | `synthese/personas/` | Un fichier par persona : `persona-<nom>.md`. | Claude (`/persona`) |
 | `synthese/journeys/` | Un fichier par journey : `journey-<persona>-<scenario>.md`. | Claude (`/journey`) |
+| `synthese/ost.md` | Opportunity solution tree (Teresa Torres) : outcome → opportunités → solutions → tests. | Claude (`/ost`) |
 | `templates/` | Modèles de chaque livrable. **Toujours partir du template.** | Pierre |
 
 ## Règles de base
@@ -31,6 +32,7 @@ Réponds et écris en **français**.
 - `/synthese` — lit toutes les interviews et met à jour `synthese/insights.md`.
 - `/persona [nom ou segment]` — crée ou met à jour un persona à partir des insights et interviews.
 - `/journey <persona> <scenario>` — génère un customer journey pour un persona et un scénario.
+- `/ost [outcome]` — met à jour l'opportunity solution tree à partir des opportunités des interviews.
 - `/inspi <lien ou description>` — ajoute une inspiration dans `inbox/inspi/` avec tags.
 
 ## Outils connectés (si dispo dans la session)
@@ -49,6 +51,14 @@ export CONSTRUCT_DESIGN_KEY="ta_cle"
 ```
 
 Puis relance Claude Code dans ce dossier et accepte le serveur du projet (`/mcp` pour vérifier qu'il est connecté). Ne jamais coller la clé dans un fichier du repo.
+
+## Site (Vercel)
+
+Le repo est aussi un site Next.js (`src/`) qui **lit** les markdown de `inbox/` et `synthese/` au build : chaque push redéploie une version à jour. Le site ne modifie jamais le contenu.
+
+- Le format des fichiers compte : garder les titres `##` des templates (le site s'en sert pour les snapshots, insights, journeys et l'OST).
+- `demo/` contient du contenu **fictif** pour prévisualiser le site (`npm run demo`). Ne jamais le citer dans `synthese/`.
+- Code du site : `src/lib/content.ts` (lecture du markdown), `src/components/Scene.tsx` (scène 3D), `src/lib/disks.ts` (les disquettes).
 
 ## Process type
 

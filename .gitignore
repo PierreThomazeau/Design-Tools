@@ -3,3 +3,12 @@
 .env.*
 .claude/settings.local.json
 .DS_Store
+
+# Site (Next.js)
+node_modules/
+.next/
+out/
+next-env.d.ts
+public/content/
+*.tsbuildinfo
+.vercel
