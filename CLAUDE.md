@@ -37,6 +37,18 @@ Réponds et écris en **français**.
 
 - **Marked.dev** : source d'inspirations (collections, refs). `/inspi` peut y chercher ou y sauvegarder.
 - **Figma / FigJam** : un journey peut être exporté en FigJam (diagramme ou board) sur demande.
+- **construct-design** (MCP tiers, Construct de Tobia Donadon), déclaré dans `.mcp.json`. Sert de boîte à outils design en complément du process : à utiliser quand une de ses tools correspond à la tâche (consulte la liste de ses tools en début de session). Ses sorties suivent les mêmes règles que le reste : rien n'entre dans `synthese/` sans source, et ses suggestions sont marquées `(construct-design)`.
+
+### Clé de construct-design
+
+La clé n'est **jamais** commitée. `.mcp.json` lit la variable d'environnement `CONSTRUCT_DESIGN_KEY`. Pour l'activer :
+
+```bash
+# dans ~/.zshrc (ou ~/.bashrc)
+export CONSTRUCT_DESIGN_KEY="ta_cle"
+```
+
+Puis relance Claude Code dans ce dossier et accepte le serveur du projet (`/mcp` pour vérifier qu'il est connecté). Ne jamais coller la clé dans un fichier du repo.
 
 ## Process type
 
