@@ -1,11 +1,10 @@
 import { notFound } from "next/navigation";
-import { getPersonas } from "@/lib/content";
-import { Avatar, Header, Solidite, Source, Verbatim } from "@/components/ui";
+import { getPersonas, isFictif } from "@/lib/content";
+import { Avatar, Header, Solidite, Source, Verbatim, g } from "@/components/ui";
 
 export const dynamicParams = false;
 export function generateStaticParams() {
-  const all = getPersonas().map((p) => ({ slug: p.slug }));
-  return all;
+  return getPersonas().map((p) => ({ slug: p.slug }));
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
@@ -14,39 +13,42 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   if (!p) notFound();
   return (
     <>
-      <div style={{ display: "flex", gap: 20, alignItems: "center", marginBottom: 10 }}>
-        <Avatar seed={p.nom} />
-        <div>
-          <Header title={`Persona · ${p.nom}`} />
-          <div>
-            <Solidite v={p.solidite} /> <span className="muted">{p.segment}</span>
-            {p.maj ? <span className="muted"> · mis à jour le {p.maj}</span> : null}
+      <Header n="03" title={p.nom} soft={p.segment || "persona"} fictif={isFictif("personas")}>
+        <Solidite v={p.solidite} />
+        {p.maj ? <span className="idx">mis à jour le {p.maj}</span> : null}
+      </Header>
+      <div className="snapshot">
+        <aside className="stack">
+          <div className="gcard" style={{ ...g("personas", "65%", "30%"), minHeight: 0 }}>
+            <Avatar seed={p.nom} size={96} disk="ost" />
+            {p.quote ? <div style={{ marginTop: 16 }}><Verbatim q={p.quote} /></div> : null}
           </div>
-          {p.sources.length ? (
-            <div className="muted" style={{ marginTop: 6 }}>
-              Sources :{" "}
-              {p.sources.map((s, i) => (
-                <span key={s}>
-                  {i ? ", " : ""}
-                  <Source slug={s} />
-                </span>
-              ))}
+          <div className="panel">
+            <div className="lbl">
+              <span>SOURCES</span>
+              <span>{p.sources.length}</span>
             </div>
-          ) : null}
+            <ul className="list">
+              {p.sources.map((s) => (
+                <li key={s}>
+                  <Source slug={s} />
+                </li>
+              ))}
+            </ul>
+            {p.solidite.toLowerCase().startsWith("frag") ? <p className="meta" style={{ marginTop: 12 }}>⚠ Persona fragile : moins de 3 interviews.</p> : null}
+          </div>
+        </aside>
+        <div className="stack">
+          {p.secs.map((s) => (
+            <section key={s.titre} className="panel">
+              <div className="lbl">
+                <span>{s.titre.toUpperCase()}</span>
+              </div>
+              <div className="prose" dangerouslySetInnerHTML={{ __html: s.html }} />
+            </section>
+          ))}
         </div>
       </div>
-      {p.solidite.toLowerCase().startsWith("frag") ? (
-        <p className="badge fragile" style={{ display: "inline-block", margin: "8px 0" }}>
-          ⚠ PERSONA FRAGILE · MOINS DE 3 INTERVIEWS
-        </p>
-      ) : null}
-      {p.quote ? <Verbatim q={p.quote} /> : null}
-      {p.secs.map((s) => (
-        <section key={s.titre}>
-          <h2>{s.titre.toUpperCase()}</h2>
-          <div dangerouslySetInnerHTML={{ __html: s.html }} />
-        </section>
-      ))}
     </>
   );
 }

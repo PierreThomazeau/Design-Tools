@@ -7,8 +7,8 @@ export type Disk = {
   titre: string; // nom de la vue
   court: string; // nom court pour la navigation
   href: string;
-  color: string; // plastique de la disquette
-  ink: string; // bande de couleur de l'étiquette
+  color: string; // couleur principale (cœur du dégradé)
+  ink: string; // couleur de bord du dégradé
   desc: string; // affiché sur l'écran au survol
   unit: [string, string]; // singulier / pluriel pour le compteur
 };
@@ -20,8 +20,8 @@ export const DISKS: Disk[] = [
     titre: "Interview snapshots",
     court: "Snapshots",
     href: "/recherche",
-    color: "#2f4f7a",
-    ink: "#2f4f7a",
+    color: "#3f74e0",
+    ink: "#e0895a",
     desc: "Une fiche par interview : faits, citation marquante, insights, opportunités.",
     unit: ["interview", "interviews"],
   },
@@ -31,8 +31,8 @@ export const DISKS: Disk[] = [
     titre: "Insights",
     court: "Insights",
     href: "/insights",
-    color: "#c8962c",
-    ink: "#b07d14",
+    color: "#d4e04a",
+    ink: "#3c4710",
     desc: "Pain points, besoins, motivations : regroupés et pondérés par interview.",
     unit: ["insight", "insights"],
   },
@@ -42,8 +42,8 @@ export const DISKS: Disk[] = [
     titre: "Personas",
     court: "Personas",
     href: "/personas",
-    color: "#a8432f",
-    ink: "#a8432f",
+    color: "#e3a06f",
+    ink: "#8f3b2c",
     desc: "Personas sourcés, avec leur niveau de solidité.",
     unit: ["persona", "personas"],
   },
@@ -53,8 +53,8 @@ export const DISKS: Disk[] = [
     titre: "Customer journeys",
     court: "Journeys",
     href: "/journeys",
-    color: "#3f6e45",
-    ink: "#3f6e45",
+    color: "#a6eba0",
+    ink: "#0f2c27",
     desc: "Experience maps étape par étape, avec la courbe d'émotion.",
     unit: ["journey", "journeys"],
   },
@@ -64,8 +64,8 @@ export const DISKS: Disk[] = [
     titre: "Opportunity Solution Tree",
     court: "OST",
     href: "/ost",
-    color: "#2a2826",
-    ink: "#2a2826",
+    color: "#9b82ff",
+    ink: "#1b1640",
     desc: "Outcome → opportunités → solutions → tests d'hypothèses.",
     unit: ["opportunité", "opportunités"],
   },
@@ -75,8 +75,8 @@ export const DISKS: Disk[] = [
     titre: "Inspirations",
     court: "Inspi",
     href: "/inspi",
-    color: "#d0662c",
-    ink: "#c4561a",
+    color: "#ff7a93",
+    ink: "#ffb46b",
     desc: "Références visuelles et patterns à reprendre.",
     unit: ["inspi", "inspis"],
   },
