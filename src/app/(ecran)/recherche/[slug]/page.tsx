@@ -1,11 +1,10 @@
 import { notFound } from "next/navigation";
-import { getInterviews, inline } from "@/lib/content";
-import { Avatar, Header, Verbatim } from "@/components/ui";
+import { getInterviews, inline, isFictif } from "@/lib/content";
+import { Avatar, Header, Verbatim, g, pad2 } from "@/components/ui";
 
 export const dynamicParams = false;
 export function generateStaticParams() {
-  const all = getInterviews().map((i) => ({ slug: i.slug }));
-  return all;
+  return getInterviews().map((i) => ({ slug: i.slug }));
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
@@ -13,89 +12,96 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const i = getInterviews().find((x) => x.slug === slug);
   if (!i) notFound();
   const [memorable, ...autres] = i.verbatims;
-  const facts: [string, string][] = (
+  const facts = (
     [
-      ["Date", i.date],
-      ["Segment", i.segment],
-      ["Contexte", i.contexte],
-      ["Durée", i.duree],
-      ["Interviewer", i.interviewer],
+      ["date", i.date],
+      ["segment", i.segment],
+      ["contexte", i.contexte],
+      ["durée", i.duree],
+      ["par", i.interviewer],
     ] as [string, string][]
   ).filter(([, v]) => v);
   return (
     <>
-      <Header title={`Snapshot · ${i.participant}`} lede={i.resume || undefined} />
+      <Header n="01" title={i.participant} soft="snapshot" fictif={isFictif("recherche")} lede={i.resume || undefined} />
       <div className="snapshot">
-        <aside>
-          <div className="snap-box">
-            <Avatar seed={i.participant} />
-            <h3>FAITS RAPIDES</h3>
-            <dl className="facts">
-              {facts.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-            {i.tags.length ? (
-              <div>
-                {i.tags.map((t) => (
-                  <span key={t} className="tag">
-                    #{t}
-                  </span>
-                ))}
-              </div>
-            ) : null}
+        <aside className="panel">
+          <div className="lbl">
+            <span>FAITS RAPIDES</span>
+            <span>{i.date}</span>
           </div>
+          <Avatar seed={i.participant} size={96} />
+          <dl className="facts">
+            {facts.map(([k, v]) => (
+              <div key={k} style={{ display: "contents" }}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {i.tags.map((t) => (
+            <span key={t} className="tag">
+              #{t}
+            </span>
+          ))}
         </aside>
-        <div>
-          <section className="snap-box">
-            <h3>CITATION MARQUANTE</h3>
-            {memorable ? (
-              <p className="snap-quote">« {memorable.text} »</p>
-            ) : (
-              <p className="muted">Aucun verbatim clé. Ajoute-les avec /interview.</p>
-            )}
+        <div className="stack">
+          <section className="gcard" style={{ ...g("recherche", "70%", "20%"), minHeight: 0 }}>
+            <div className="lbl">
+              <span>CITATION MARQUANTE</span>
+              <span>{pad2(i.verbatims.length)}</span>
+            </div>
+            <p className="memorable">{memorable ? `« ${memorable.text} »` : "Aucun verbatim clé pour l'instant."}</p>
           </section>
-          <section className="snap-box">
-            <h3>INSIGHTS</h3>
-            {i.points.length ? (
-              <ul>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+            <section className="panel">
+              <div className="lbl">
+                <span>INSIGHTS</span>
+                <span>{pad2(i.points.length)}</span>
+              </div>
+              <ul className="list">
                 {i.points.map((p, k) => (
-                  <li key={k} dangerouslySetInnerHTML={{ __html: inline(p) }} />
+                  <li key={k}>
+                    <span className="n">{pad2(k + 1)}</span>
+                    <span dangerouslySetInnerHTML={{ __html: inline(p) }} />
+                  </li>
                 ))}
               </ul>
-            ) : (
-              <p className="muted">Section « Points marquants » vide.</p>
-            )}
-          </section>
-          <section className="snap-box">
-            <h3>OPPORTUNITÉS (besoins, pain points, désirs)</h3>
-            {i.opportunites.length ? (
-              <ul className="opps">
-                {i.opportunites.map((p, k) => (
-                  <li key={k} dangerouslySetInnerHTML={{ __html: inline(p) }} />
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">
-                Pas encore de section « Opportunités » dans ce fichier. Elles alimentent l'
-                <a href="/ost">opportunity solution tree</a>.
-              </p>
-            )}
-          </section>
+            </section>
+            <section className="panel">
+              <div className="lbl">
+                <span>OPPORTUNITÉS</span>
+                <span>{pad2(i.opportunites.length)}</span>
+              </div>
+              {i.opportunites.length ? (
+                <ul className="list">
+                  {i.opportunites.map((p, k) => (
+                    <li key={k}>
+                      <span className="n"><i className="sq off" style={{ width: 9, height: 9, marginTop: 4 }} /></span>
+                      <span dangerouslySetInnerHTML={{ __html: inline(p) }} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">Pas encore de section « Opportunités » dans ce fichier.</p>
+              )}
+            </section>
+          </div>
           {autres.length ? (
-            <section className="snap-box">
-              <h3>AUTRES VERBATIMS</h3>
+            <section className="panel">
+              <div className="lbl">
+                <span>AUTRES VERBATIMS</span>
+              </div>
               {autres.map((q, k) => (
                 <Verbatim key={k} q={q} />
               ))}
             </section>
           ) : null}
           {i.transcript ? (
-            <details className="transcript">
-              <summary>▸ TRANSCRIPT COMPLET (cliquer pour déplier)</summary>
+            <details className="transcript panel">
+              <summary>
+                Transcript complet <span className="idx">+</span>
+              </summary>
               <pre>{i.transcript}</pre>
             </details>
           ) : null}

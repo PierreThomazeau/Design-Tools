@@ -6,12 +6,36 @@ import matter from "gray-matter";
 import { marked, type Token, type Tokens } from "marked";
 
 const ROOT = path.join(/*turbopackIgnore: true*/ process.cwd(), process.env.CONTENT_DIR || ".");
+// Contenu fictif utilisé quand une section du vrai repo est encore vide.
+const DEMO = path.join(/*turbopackIgnore: true*/ process.cwd(), "demo");
 export const IS_DEMO = !!process.env.CONTENT_DIR;
+
+export type Section = "recherche" | "insights" | "personas" | "journeys" | "ost" | "inspi";
+const fictifs = new Set<Section>();
+/** Vrai si la section affiche des données fictives (le vrai contenu est vide). */
+export function isFictif(s: Section) {
+  return IS_DEMO || fictifs.has(s);
+}
+let root = ROOT;
+/** Lit avec le vrai contenu, et retombe sur demo/ si le résultat est vide. */
+function withFallback<T>(section: Section, read: () => T, empty: (v: T) => boolean): T {
+  root = ROOT;
+  const real = read();
+  if (!empty(real) || ROOT === DEMO) return real;
+  root = DEMO;
+  try {
+    const demo = read();
+    if (!empty(demo)) fictifs.add(section);
+    return empty(demo) ? real : demo;
+  } finally {
+    root = ROOT;
+  }
+}
 
 type Data = Record<string, unknown>;
 
 function abs(rel: string) {
-  return path.join(ROOT, rel);
+  return path.join(root, rel);
 }
 
 function listMd(dir: string): string[] {
@@ -167,6 +191,9 @@ export type Interview = {
 };
 
 export function getInterviews(): Interview[] {
+  return withFallback("recherche", readInterviews, (v) => v.length === 0);
+}
+function readInterviews(): Interview[] {
   return listMd("inbox/interviews")
     .map((f) => {
       const slug = f.replace(/\.md$/, "");
@@ -210,6 +237,9 @@ export type InsightItem = {
 export type InsightGroup = { titre: string; items: InsightItem[]; html: string };
 
 export function getInsights() {
+  return withFallback("insights", readInsights, (v) => v.groups.every((g) => g.items.length === 0));
+}
+function readInsights() {
   const md = readMd("synthese/insights.md");
   if (!md) return { count: 0, updated: "", groups: [] as InsightGroup[] };
   const body = stripComments(md.body);
@@ -256,6 +286,9 @@ export type Persona = {
 };
 
 export function getPersonas(): Persona[] {
+  return withFallback("personas", readPersonas, (v) => v.length === 0);
+}
+function readPersonas(): Persona[] {
   return listMd("synthese/personas").map((f) => {
     const slug = f.replace(/\.md$/, "");
     const md = readMd(`synthese/personas/${f}`)!;
@@ -303,6 +336,9 @@ export type Journey = {
 const EMO: Record<string, number> = { "😀": 2, "🙂": 1, "😐": 0, "🙁": -1, "😡": -2 };
 
 export function getJourneys(): Journey[] {
+  return withFallback("journeys", readJourneys, (v) => v.length === 0);
+}
+function readJourneys(): Journey[] {
   return listMd("synthese/journeys").map((f) => {
     const slug = f.replace(/\.md$/, "");
     const md = readMd(`synthese/journeys/${f}`)!;
@@ -346,6 +382,9 @@ export type OstKind = "opportunite" | "solution" | "test";
 export type OstNode = { kind: OstKind; text: string; hypothese: boolean; children: OstNode[] };
 
 export function getOst() {
+  return withFallback("ost", readOst, (v) => v.tree.length === 0 && !v.outcome);
+}
+function readOst() {
   const md = readMd("synthese/ost.md");
   if (!md) return { outcome: "", tree: [] as OstNode[], exists: false, notes: "" };
   const secs = sections(md.body);
@@ -392,6 +431,9 @@ export type Inspi = {
 };
 
 export function getInspis(): Inspi[] {
+  return withFallback("inspi", readInspis, (v) => v.length === 0);
+}
+function readInspis(): Inspi[] {
   return listMd("inbox/inspi")
     .map((f) => {
       const slug = f.replace(/\.md$/, "");
@@ -399,8 +441,8 @@ export function getInspis(): Inspi[] {
       const secs = sections(md.body);
       const img = /!\[[^\]]*\]\(([^)]+)\)/.exec(stripComments(md.body))?.[1];
       let image: string | null = null;
-      if (img) image = /^https?:/.test(img) ? img : `/content/inspi/${path.basename(img)}`;
-      if (image === "/content/inspi/image.png" && !fs.existsSync(abs("inbox/inspi/image.png"))) image = null;
+      const dir = root === DEMO ? "demo-inspi" : "inspi";
+      if (img) image = /^https?:/.test(img) ? img : fs.existsSync(abs(`inbox/inspi/${path.basename(img)}`)) ? `/content/${dir}/${path.basename(img)}` : null;
       return {
         slug,
         titre: str(md.data.titre) || /^#\s+(.+)$/m.exec(md.body)?.[1] || slug,

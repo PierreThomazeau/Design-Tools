@@ -1,32 +1,48 @@
 import Link from "next/link";
-import { getPersonas } from "@/lib/content";
-import { Avatar, Empty, Header, Solidite } from "@/components/ui";
+import { getPersonas, isFictif } from "@/lib/content";
+import { Avatar, Empty, Header, Solidite, Ticks, g, pad2 } from "@/components/ui";
 
 export const metadata = { title: "UX · Personas" };
+
+const SOL = (v: string) => (v.startsWith("frag") ? 0.18 : v.startsWith("sol") ? 0.85 : 0.5);
 
 export default function Page() {
   const all = getPersonas();
   return (
     <>
-      <Header title="Personas" lede="Construits uniquement à partir des interviews. La solidité dit combien de conversations les soutiennent." />
+      <Header n="03" title="Personas" soft="sourcés" fictif={isFictif("personas")} lede="Construits uniquement à partir des interviews. La jauge indique combien de conversations les soutiennent." />
       {all.length === 0 ? (
         <Empty title="Aucun persona">
           <p>
-            Lance <code>/persona</code> après une <code>/synthese</code>. Chaque fichier de <code>synthese/personas/</code> devient une fiche ici.
+            Lance <code>/persona</code> après une <code>/synthese</code>.
           </p>
         </Empty>
       ) : (
         <div className="grid">
-          {all.map((p) => (
-            <Link key={p.slug} href={`/personas/${p.slug}`} className="card">
-              <Avatar seed={p.nom} size={64} />
-              <h3>
-                {p.nom} <Solidite v={p.solidite} />
-              </h3>
-              <div className="meta">
-                {p.segment} · {p.sources.length} source{p.sources.length > 1 ? "s" : ""}
+          {all.map((p, k) => (
+            <Link key={p.slug} href={`/personas/${p.slug}`} className="gcard" style={{ ...g(k % 3 === 0 ? "personas" : k % 3 === 1 ? "journeys" : "ost", "70%", "25%"), minHeight: 340 }}>
+              <div className="lbl">
+                <span>{pad2(k + 1)}</span>
+                <Solidite v={p.solidite} />
               </div>
-              {p.quote ? <div className="q">« {p.quote.text} »</div> : null}
+              <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                <Avatar seed={p.nom} size={64} disk="ost" />
+                <div className="pname">
+                  {p.nom}
+                  <span>{p.segment}</span>
+                </div>
+              </div>
+              {p.quote ? <div className="quote">« {p.quote.text} »</div> : null}
+              <div>
+                <Ticks value={SOL(p.solidite.toLowerCase())} />
+                <div className="ticks-labels">
+                  <span>Fragile</span>
+                  <b>
+                    {p.sources.length} source{p.sources.length > 1 ? "s" : ""}
+                  </b>
+                  <span>Solide</span>
+                </div>
+              </div>
             </Link>
           ))}
         </div>
