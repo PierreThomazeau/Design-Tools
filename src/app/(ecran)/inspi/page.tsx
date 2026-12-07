@@ -28,7 +28,7 @@ export default function Page() {
                   <div className="inspi-ph">PAS D&apos;IMAGE</div>
                 )}
                 <div className="lbl">
-                  <span>{`{${pad2(k + 1)}}`}</span>
+                  <span>{pad2(k + 1)}</span>
                   <span>{x.date}</span>
                 </div>
                 <h3>{x.titre}</h3>

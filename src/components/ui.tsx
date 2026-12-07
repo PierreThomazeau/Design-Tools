@@ -1,12 +1,11 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import type { Quote } from "@/lib/content";
-import { diskById, type DiskId } from "@/lib/disks";
+import type { DiskId } from "@/lib/disks";
 
-/** Variables CSS du dégradé d'une disquette. */
-export function g(id: DiskId, gx?: string, gy?: string): CSSProperties {
-  const d = diskById(id);
-  return { ["--g1" as string]: d.color, ["--g2" as string]: d.ink, ["--gx" as string]: gx, ["--gy" as string]: gy };
+/** Ancienne API des dégradés : ne fait plus rien (gardée pour ne pas toucher chaque page). */
+export function g(_id?: DiskId, _gx?: string, _gy?: string): CSSProperties {
+  return {};
 }
 
 function hash(seed: string) {
@@ -15,59 +14,69 @@ function hash(seed: string) {
   return h >>> 0;
 }
 
-/** Avatar : identicon pixel (clin d'œil rétro) sur un dégradé flou. */
-export function Avatar({ seed, size = 72, disk = "recherche" }: { seed: string; size?: number; disk?: DiskId }) {
+/** Avatar : une grille perforée (comme une grille de haut-parleur), propre à chaque prénom. */
+export function Avatar({ seed, size = 56 }: { seed: string; size?: number; disk?: DiskId }) {
   const h = hash(seed);
-  const d = diskById(disk);
-  const cells: [number, number][] = [];
+  const dots: { x: number; y: number; on: boolean }[] = [];
   for (let y = 0; y < 5; y++)
-    for (let x = 0; x < 3; x++)
-      if ((h >>> (y * 3 + x)) & 1) {
-        cells.push([x, y]);
-        if (x < 2) cells.push([4 - x, y]);
-      }
-  const id = `av-${h.toString(36)}`;
+    for (let x = 0; x < 5; x++) {
+      const mx = x < 3 ? x : 4 - x; // symétrie verticale
+      dots.push({ x, y, on: ((h >>> (y * 3 + mx)) & 1) === 1 });
+    }
   return (
-    <svg className="avatar" viewBox="0 0 70 70" width={size} height={size} aria-hidden>
-      <defs>
-        <radialGradient id={id} cx={`${30 + (h % 40)}%`} cy="40%" r="75%">
-          <stop offset="0" stopColor={d.color} />
-          <stop offset="1" stopColor={d.ink} />
-        </radialGradient>
-      </defs>
-      <rect width="70" height="70" fill={`url(#${id})`} />
-      {cells.map(([x, y]) => (
-        <rect key={`${x}-${y}`} x={20 + x * 6} y={20 + y * 6} width="6" height="6" fill="#fff" opacity="0.92" />
+    <svg className="avatar" viewBox="0 0 60 60" width={size} height={size} aria-hidden>
+      <rect width="60" height="60" fill="var(--bg)" />
+      <rect x="0.5" y="0.5" width="59" height="59" fill="none" stroke="var(--line-2)" />
+      {dots.map((d) => (
+        <circle key={`${d.x}-${d.y}`} cx={12 + d.x * 9} cy={12 + d.y * 9} r={d.on ? 3.4 : 1.6} fill={d.on ? "var(--ink)" : "var(--mute)"} />
       ))}
     </svg>
   );
 }
 
-/** Règle graduée avec un repère (value entre 0 et 1). */
+/** Règle graduée avec un repère orange (value entre 0 et 1). */
 export function Ticks({ value, count = 41 }: { value?: number; count?: number }) {
   return (
     <div className="ticks" aria-hidden>
       {Array.from({ length: count }, (_, i) => (
-        <i key={i} className={i % 5 === 0 ? "major" : ""} style={{ left: `${(i / (count - 1)) * 100}%`, height: i % 5 === 0 ? "100%" : "55%" }} />
+        <i key={i} className={i % 5 === 0 ? "major" : ""} style={{ left: `${(i / (count - 1)) * 100}%`, height: i % 5 === 0 ? "100%" : "50%" }} />
       ))}
       {value != null ? <span className="mark" style={{ left: `${Math.min(1, Math.max(0, value)) * 100}%` }} /> : null}
     </div>
   );
 }
 
-export function Stat({ disk, title, sub, value, unit, foot, ratio, gx, gy }: { disk: DiskId; title: string; sub?: string; value: ReactNode; unit?: string; foot?: string; ratio?: number; gx?: string; gy?: string }) {
+/** Cadran à aiguille, 270° de course (value entre 0 et 1). */
+export function Dial({ value, size = 92 }: { value: number; size?: number }) {
+  const v = Math.min(1, Math.max(0, value));
+  const ticks = Array.from({ length: 28 }, (_, i) => -135 + (270 * i) / 27);
   return (
-    <div className="gcard" style={g(disk, gx, gy)}>
+    <svg className="dial" viewBox="0 0 100 100" width={size} height={size} aria-hidden>
+      <circle cx="50" cy="50" r="30" fill="var(--bg-2)" stroke="var(--line-2)" />
+      {ticks.map((a, i) => (
+        <line key={i} x1="50" y1={i % 9 === 0 ? 5 : 9} x2="50" y2="14" stroke="var(--ink)" strokeWidth={i % 9 === 0 ? 1.6 : 0.8} opacity={i % 9 === 0 ? 0.9 : 0.45} transform={`rotate(${a} 50 50)`} />
+      ))}
+      <g className="needle" style={{ transform: `rotate(${-135 + 270 * v}deg)` }}>
+        <line x1="50" y1="50" x2="50" y2="22" stroke="var(--signal)" strokeWidth="2.4" strokeLinecap="square" />
+      </g>
+      <circle cx="50" cy="50" r="4" fill="var(--ink)" />
+    </svg>
+  );
+}
+
+export function Stat({ title, sub, value, unit, foot, ratio }: { disk?: DiskId; title: string; sub?: string; value: ReactNode; unit?: string; foot?: string; ratio?: number; gx?: string; gy?: string }) {
+  return (
+    <div className="gcard">
       <div className="t">
         {title}
         {sub ? <span>{sub}</span> : null}
       </div>
-      <div>
+      <div className="instr">
         <div className="big">
           {value}
           {unit ? <sup>{unit}</sup> : null}
         </div>
-        {ratio != null ? <Ticks value={ratio} /> : null}
+        {ratio != null ? <Dial value={ratio} /> : null}
       </div>
       {foot ? <div className="foot">{foot}</div> : <span />}
     </div>
@@ -78,9 +87,9 @@ export function Force({ n, total }: { n: number; total: number }) {
   return (
     <div className="force" title={`${n} interviews sur ${total}`}>
       <div className="row">
-        <span>FORCE</span>
+        <span>Force</span>
         <span>
-          {n}/{total} interviews
+          <b>{n}</b>/{total} interviews
         </span>
       </div>
       <div className="bar">
@@ -126,8 +135,8 @@ export function Header({ n, title, soft, lede, fictif, children }: { n: string; 
   return (
     <header className="head">
       <div>
-        <div className="idx">{`{${n}}`}</div>
-        <h1>
+        <div className="idx">N° {n}</div>
+        <h1 className="display">
           <span className="ln">
             <span>{title}</span>
           </span>
@@ -150,7 +159,15 @@ export function Header({ n, title, soft, lede, fictif, children }: { n: string; 
 export function Solidite({ v }: { v: string }) {
   if (!v) return null;
   const k = v.toLowerCase().startsWith("frag") ? "fragile" : v.toLowerCase().startsWith("sol") ? "solide" : "moyenne";
-  return <span className={`badge ${k}`}>{v}</span>;
+  const n = k === "fragile" ? 1 : k === "solide" ? 3 : 2;
+  return (
+    <span className={`badge ${k}`} title={`Solidité : ${v}`}>
+      {[0, 1, 2].map((i) => (
+        <i key={i} className={i < n ? "on" : ""} />
+      ))}
+      <span>{v}</span>
+    </span>
+  );
 }
 
 export const pad2 = (n: number) => String(n).padStart(2, "0");

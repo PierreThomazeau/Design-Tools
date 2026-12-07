@@ -49,7 +49,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
           <section className="gcard" style={{ ...g("recherche", "70%", "20%"), minHeight: 0 }}>
             <div className="lbl">
               <span>CITATION MARQUANTE</span>
-              <span>{`{${pad2(i.verbatims.length)}}`}</span>
+              <span>{pad2(i.verbatims.length)}</span>
             </div>
             <p className="memorable">{memorable ? `« ${memorable.text} »` : "Aucun verbatim clé pour l'instant."}</p>
           </section>
@@ -77,7 +77,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
                 <ul className="list">
                   {i.opportunites.map((p, k) => (
                     <li key={k}>
-                      <span className="n" style={{ color: "#9b82ff" }}>◆</span>
+                      <span className="n"><i className="sq off" style={{ width: 9, height: 9, marginTop: 4 }} /></span>
                       <span dangerouslySetInnerHTML={{ __html: inline(p) }} />
                     </li>
                   ))}

@@ -25,13 +25,13 @@ export default function Page() {
             <Stat disk="personas" title="Segments" sub="couverts" value={pad2(segments.size)} foot={[...segments].join(" · ")} gy="70%" />
           </div>
           <h2 className="sec">
-            Snapshots <span className="idx">{`{${pad2(all.length)}}`}</span>
+            Snapshots <span className="idx">{pad2(all.length)}</span>
           </h2>
           <div className="grid">
             {all.map((i, k) => (
               <Link key={i.slug} href={`/recherche/${i.slug}`} className="panel">
                 <div className="lbl">
-                  <span>{`{${pad2(all.length - k)}}`}</span>
+                  <span>{pad2(all.length - k)}</span>
                   <span>{i.date}</span>
                 </div>
                 <div style={{ display: "flex", gap: 14, alignItems: "center" }}>

@@ -29,7 +29,7 @@ export default function Page() {
             .map((grp, gi) => (
               <section key={grp.titre}>
                 <h2 className="sec">
-                  {grp.titre} <span className="idx">{`{${pad2(grp.items.length)}}`}</span>
+                  {grp.titre} <span className="idx">{pad2(grp.items.length)}</span>
                 </h2>
                 {grp.html ? <div className="prose" dangerouslySetInnerHTML={{ __html: grp.html }} /> : null}
                 <div className="grid">

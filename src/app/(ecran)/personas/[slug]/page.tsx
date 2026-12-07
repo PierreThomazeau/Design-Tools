@@ -35,7 +35,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
                 </li>
               ))}
             </ul>
-            {p.solidite.toLowerCase().startsWith("frag") ? <p className="meta" style={{ marginTop: 12 }}>⚠ Persona fragile : moins de 3 interviews.</p> : null}
+            {p.solidite.toLowerCase().startsWith("frag") ? <p className="meta" style={{ marginTop: 12 }}>Persona fragile : moins de 3 interviews.</p> : null}
           </div>
         </aside>
         <div className="stack">

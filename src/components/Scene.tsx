@@ -1,15 +1,14 @@
 "use client";
-// Scène 3D faux rétro : un ordinateur tout-en-un noir mat et des disquettes en plastique fumé.
-// Tout est modélisé en primitives (aucun modèle ni texture externe) et l'éclairage studio
-// est généré localement (Lightformer), sans HDR téléchargé.
+// Le lecteur DT-1 et ses six cartouches, dans l'esprit des objets Braun de Dieter Rams :
+// plastique blanc chaud, aluminium, une grille perforée, un afficheur, un seul orange pour l'état.
+// Tout est modélisé en primitives et l'éclairage de studio est généré localement.
 //
-// Mouvement : tout passe par des ressorts (src/lib/spring.ts), jamais par des durées fixes.
-// Une disquette se saisit et se lance ; lâchée avec de l'élan vers l'ordinateur, elle
-// rejoint la fente en gardant sa vitesse. Chaque animation part de la pose affichée, donc
-// on peut la rattraper en plein vol.
+// Mouvement : uniquement des ressorts (src/lib/spring.ts). Une cartouche se saisit et se lance ;
+// lâchée avec de l'élan vers le lecteur, elle rejoint la fente en gardant sa vitesse.
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, RoundedBox, Sparkles } from "@react-three/drei";
-import { Bloom, EffectComposer, Noise, Vignette } from "@react-three/postprocessing";
+import { ContactShadows, Environment, Lightformer, RoundedBox } from "@react-three/drei";
+import { EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { DISKS, type Disk, type DiskId } from "@/lib/disks";
@@ -28,41 +27,77 @@ type Props = {
   onLoaded: (id: DiskId) => void;
 };
 
-const BODY = "#151518";
-const SANS = '"Inter Tight", system-ui, sans-serif';
-const MONO = '"JetBrains Mono", ui-monospace, monospace';
+// ---------- Palette (matières) ----------
+const SHELL = "#e7e4dd"; // ABS blanc chaud
+const ALU = "#c4c3bf";
+const DARK = "#252422";
+const SIGNAL = "#e2561f";
+const LCD_BG = "#1d1c1a";
+const LCD_INK = "#ebe8e1";
+const SANS = '"Archivo Variable", Arial, sans-serif';
+const MONO = '"IBM Plex Mono", ui-monospace, monospace';
 
 // ---------- Repères (monde) ----------
-const PC_X = -1.1;
-const SLOT = new THREE.Vector3(PC_X + 0.45, 0.62, 1.37);
+const DX = -0.75; // centre du lecteur
+const BODY = { w: 3.4, h: 1.5, d: 2.3, y: 0.06 + 0.75 };
+const FRONT_Z = BODY.d / 2;
+const TOP_Y = BODY.y + BODY.h / 2;
+const DISPLAY = new THREE.Vector3(DX + 0.72, 1.1, FRONT_Z);
+const SLOT = new THREE.Vector3(DX + 0.72, 0.5, FRONT_Z + 0.01);
 const SLOT_FRONT = new THREE.Vector3(SLOT.x, SLOT.y, SLOT.z + 1.0);
-const SCREEN_CENTER = new THREE.Vector3(PC_X, 2.05, 1.36);
-const CAM_REST = new THREE.Vector3(-0.5, 2.9, 16.5);
-const LOOK_REST = new THREE.Vector3(-0.2, 1.75, 0.4);
-const CAM_SCREEN = new THREE.Vector3(SCREEN_CENTER.x, SCREEN_CENTER.y, SCREEN_CENTER.z + 3.2);
-// étiquette vers le haut, volet (haut de la disquette) entré en premier dans la fente
 const INSERT_ROT: [number, number, number] = [-Math.PI / 2, 0, 0];
 
-// (?lent=5 dans l'URL ralentit tout, pratique pour régler les ressorts image par image)
+const CAM_REST = new THREE.Vector3(1.5, 5.0, 14.2);
+const LOOK_REST = new THREE.Vector3(0.25, 1.4, 0);
+const CAM_SCREEN = new THREE.Vector3(DISPLAY.x + 0.15, DISPLAY.y + 0.35, DISPLAY.z + 2.7);
+
+// (?lent=5 dans l'URL ralentit tout, pratique pour régler les ressorts)
 const SLOW = typeof window !== "undefined" ? Number(new URLSearchParams(window.location.search).get("lent")) || 1 : 1;
-const T_LOAD = 1.05;
+const T_LOAD = 1.1;
 
 const clamp01 = (t: number) => clamp(t, 0, 1);
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+const pad2 = (n: number) => String(n).padStart(2, "0");
 
 function useFontsReady() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    Promise.all([
-      document.fonts.load(`600 40px ${SANS}`),
-      document.fonts.load(`700 40px ${SANS}`),
-      document.fonts.load(`500 40px ${SANS}`),
-      document.fonts.load(`400 20px ${MONO}`),
-    ])
+    Promise.all([document.fonts.load(`700 40px ${SANS}`), document.fonts.load(`500 40px ${SANS}`), document.fonts.load(`400 20px ${MONO}`), document.fonts.load(`500 20px ${MONO}`)])
       .catch(() => null)
       .finally(() => setReady(true));
   }, []);
   return ready;
+}
+
+/** Grain fin du plastique moulé (bruit) pour casser l'aspect « image de synthèse ». */
+function useGrain() {
+  return useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const ctx = c.getContext("2d")!;
+    const img = ctx.createImageData(256, 256);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 200 + Math.random() * 55;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(6, 6);
+    return t;
+  }, []);
+}
+
+function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d")!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
 }
 
 // =====================================================================
@@ -72,18 +107,21 @@ export default function Scene(props: Props) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ position: CAM_REST.toArray(), fov: 28, near: 0.1, far: 80 }}
-      gl={{ antialias: false, alpha: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      camera={{ position: CAM_REST.toArray(), fov: 24, near: 0.1, far: 80 }}
+      gl={{ antialias: false, alpha: true, toneMapping: THREE.NoToneMapping }}
       onPointerMissed={() => props.onHover(null)}
     >
       <Studio />
       <World {...props} />
-      <ContactShadows position={[0, 0, 0]} opacity={0.8} scale={20} blur={2.6} far={5} resolution={1024} color="#000000" />
-      <Sparkles count={46} scale={[12, 6, 5]} position={[0, 2.6, 0]} size={2.2} speed={props.reduce ? 0 : 0.25} opacity={0.35} color="#c9c2ff" noise={0.6} />
-      <EffectComposer multisampling={4}>
-        <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.04} intensity={0.9} radius={0.72} />
-        <Noise opacity={0.035} />
-        <Vignette eskil={false} offset={0.22} darkness={0.55} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
+        <planeGeometry args={[40, 40]} />
+        <shadowMaterial transparent opacity={0.16} />
+      </mesh>
+      <ContactShadows position={[0, 0.002, 0]} opacity={0.55} scale={16} blur={2.2} far={1.6} resolution={1024} color="#3a3530" />
+      <EffectComposer multisampling={0}>
+        <N8AO aoRadius={0.3} distanceFalloff={0.5} intensity={1.3} quality="high" halfRes={false} />
+        <SMAA />
+        <ToneMapping mode={ToneMappingMode.NEUTRAL} />
       </EffectComposer>
     </Canvas>
   );
@@ -92,15 +130,31 @@ export default function Scene(props: Props) {
 function Studio() {
   return (
     <>
-      <ambientLight intensity={0.15} />
-      <spotLight position={[2, 9, 7]} angle={0.5} penumbra={1} intensity={60} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0003} />
-      <pointLight position={[-5, 3, -3]} intensity={18} color="#7c63ff" distance={14} />
-      <pointLight position={[6, 2, -2]} intensity={10} color="#ff8a5c" distance={12} />
-      <Environment resolution={256} frames={1}>
-        <Lightformer form="rect" intensity={2.2} position={[0, 6, 4]} scale={[10, 3, 1]} rotation={[Math.PI / 2.6, 0, 0]} />
-        <Lightformer form="rect" intensity={1.4} position={[-7, 2, 2]} scale={[2, 6, 1]} rotation={[0, Math.PI / 2, 0]} color="#c9c2ff" />
-        <Lightformer form="rect" intensity={1.2} position={[7, 2, 1]} scale={[2, 6, 1]} rotation={[0, -Math.PI / 2, 0]} color="#ffd8c2" />
-        <Lightformer form="ring" intensity={0.8} position={[0, 2, -6]} scale={4} />
+      <ambientLight intensity={0.35} />
+      <directionalLight
+        position={[-4, 9, 6]}
+        intensity={2.2}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-7}
+        shadow-camera-right={7}
+        shadow-camera-top={7}
+        shadow-camera-bottom={-7}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+        shadow-radius={6}
+      />
+      <Environment resolution={512} frames={1}>
+        {/* grande boîte à lumière au plafond, deux réflecteurs latéraux, un contre-jour */}
+        <Lightformer form="rect" intensity={3} position={[0, 7, 2]} scale={[12, 6, 1]} rotation={[Math.PI / 2, 0, 0]} />
+        <Lightformer form="rect" intensity={1.6} position={[-8, 3, 4]} scale={[4, 6, 1]} rotation={[0, Math.PI / 2.4, 0]} color="#fff4e6" />
+        <Lightformer form="rect" intensity={0.9} position={[8, 2.5, 3]} scale={[3, 5, 1]} rotation={[0, -Math.PI / 2.4, 0]} color="#e8eeff" />
+        <Lightformer form="rect" intensity={1.2} position={[0, 2, -8]} scale={[10, 2, 1]} />
+        <Lightformer form="rect" intensity={0.5} position={[0, -3, 6]} scale={[10, 2, 1]} rotation={[-Math.PI / 3, 0, 0]} color="#e4e2dc" />
+        {/* pièce claire tout autour : sans elle, l'aluminium reflète du noir */}
+        <Lightformer form="rect" intensity={1.1} position={[0, 2, 12]} scale={[24, 8, 1]} rotation={[0, Math.PI, 0]} color="#efede8" />
+        <Lightformer form="ring" intensity={0.8} position={[0, 6, 0]} scale={14} rotation={[Math.PI / 2, 0, 0]} color="#f2f0eb" />
+        <Lightformer form="rect" intensity={0.7} position={[0, -1, 0]} scale={[30, 30, 1]} rotation={[-Math.PI / 2, 0, 0]} color="#d9d6cf" />
       </Environment>
     </>
   );
@@ -113,7 +167,7 @@ function World({ counts, hover, inserted, ejected, pressed, reduce, onHover, onI
   const [phase, setPhase] = useState<Phase>("idle");
   const loadAt = useRef(-1);
   const progress = useRef(0);
-  const thunk = useRef(0); // nombre de « clacs » à jouer par l'ordinateur
+  const thunk = useRef(0);
   const [dragging, setDragging] = useState<DiskId | null>(null);
 
   useEffect(() => {
@@ -136,13 +190,14 @@ function World({ counts, hover, inserted, ejected, pressed, reduce, onHover, onI
     setPhase("load");
   };
 
+  const selected = dragging ?? hover;
   return (
     <>
       <Rig phase={phase} ejected={!!ejected} reduce={reduce} />
-      <Computer counts={counts} hover={dragging ?? hover} inserted={inserted} phase={phase} progress={progress} thunk={thunk} fonts={fonts} reduce={reduce} />
-      <Keyboard pressed={pressed} />
+      <Reader counts={counts} selected={selected} inserted={inserted} phase={phase} progress={progress} thunk={thunk} pressed={pressed} fonts={fonts} reduce={reduce} />
+      <Stand />
       {DISKS.map((d, i) => (
-        <FloppyDisk
+        <Cartridge
           key={d.id}
           disk={d}
           index={i}
@@ -162,39 +217,37 @@ function World({ counts, hover, inserted, ejected, pressed, reduce, onHover, onI
   );
 }
 
-// ---------- Caméra : arrivée, parallaxe au pointeur, puis plongée dans l'écran ----------
+// ---------- Caméra ----------
 
 function Rig({ phase, ejected, reduce }: { phase: Phase; ejected: boolean; reduce: boolean }) {
   const { camera, pointer, size } = useThree();
   const pos = useMemo(() => {
-    // Au retour d'une page, on ressort de l'écran (même chemin qu'à l'aller).
-    const start = reduce ? CAM_REST : ejected ? CAM_SCREEN : new THREE.Vector3(CAM_REST.x + 3.5, CAM_REST.y + 4.5, CAM_REST.z + 7);
-    return new Spring3(start.x, start.y, start.z);
+    const s = reduce ? CAM_REST : ejected ? CAM_SCREEN : new THREE.Vector3(CAM_REST.x + 1.6, CAM_REST.y + 1.2, CAM_REST.z + 3);
+    return new Spring3(s.x, s.y, s.z);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const look = useMemo(() => {
-    const s = ejected && !reduce ? SCREEN_CENTER : LOOK_REST;
+    const s = ejected && !reduce ? DISPLAY : LOOK_REST;
     return new Spring3(s.x, s.y, s.z);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const tmp = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, rawDt) => {
     const dt = rawDt / SLOW;
-    let cfg: SpringCfg = { response: 1.5, damping: 1 };
+    let cfg: SpringCfg = { response: 1.6, damping: 1 };
     if (phase === "load" || phase === "done") {
       pos.to(CAM_SCREEN.x, CAM_SCREEN.y, CAM_SCREEN.z);
-      look.to(SCREEN_CENTER.x, SCREEN_CENTER.y, SCREEN_CENTER.z);
-      cfg = { response: 0.9, damping: 1 };
+      look.to(DISPLAY.x, DISPLAY.y, DISPLAY.z);
+      cfg = { response: 0.95, damping: 1 };
     } else {
-      // écran étroit (mobile) : on recule pour garder ordinateur + disquettes dans le cadre
+      // écran étroit : on recule et on recentre pour garder lecteur + cartouches dans le cadre
       const aspect = size.width / size.height;
-      const zoom = Math.min(3, Math.max(1, 1.45 / aspect));
-      // en portrait, on recentre sur l'ensemble ordinateur + disquettes
-      const shift = clamp((1.2 - aspect) / 0.75, 0, 1) * 0.75;
+      const zoom = Math.min(3.1, Math.max(1, 1.5 / aspect));
+      const shift = clamp((1.3 - aspect) / 0.8, 0, 1) * 1.2;
       tmp.subVectors(CAM_REST, LOOK_REST).multiplyScalar(zoom).add(LOOK_REST);
       tmp.x += shift;
       if (!reduce) {
-        tmp.x += pointer.x * 0.6;
-        tmp.y += pointer.y * 0.4;
+        tmp.x += pointer.x * 0.5;
+        tmp.y += pointer.y * 0.3;
       }
       pos.to(tmp.x, tmp.y, tmp.z);
       look.to(LOOK_REST.x + shift, LOOK_REST.y, LOOK_REST.z);
@@ -207,146 +260,244 @@ function Rig({ phase, ejected, reduce }: { phase: Phase; ejected: boolean; reduc
   return null;
 }
 
-// ---------- Ordinateur ----------
+// ---------- Lecteur DT-1 ----------
 
-type ComputerProps = {
+type ReaderProps = {
   counts: Counts;
-  hover: DiskId | null;
+  selected: DiskId | null;
   inserted: DiskId | null;
   phase: Phase;
   progress: React.RefObject<number>;
   thunk: React.RefObject<number>;
+  pressed: { n: number; at: number } | null;
   fonts: boolean;
   reduce: boolean;
 };
 
-function Computer({ counts, hover, inserted, phase, progress, thunk, fonts, reduce }: ComputerProps) {
+function Reader({ counts, selected, inserted, phase, progress, thunk, pressed, fonts, reduce }: ReaderProps) {
   const group = useRef<THREE.Group>(null);
-  const slotGlow = useRef<THREE.MeshStandardMaterial>(null);
-  const accent = useRef<THREE.MeshStandardMaterial>(null);
+  const dial = useRef<THREE.Group>(null);
   const led = useRef<THREE.MeshStandardMaterial>(null);
-  const light = useRef<THREE.PointLight>(null);
-  const active = DISKS.find((d) => d.id === (inserted ?? hover));
-  const color = useMemo(() => new THREE.Color(), []);
+  const keyRefs = useRef<(THREE.Group | null)[]>([]);
+  const grain = useGrain();
   const bump = useMemo(() => new Spring(0), []);
+  const dialSpring = useMemo(() => new Spring(0), []);
+  const keys = useMemo(() => DISKS.map(() => new Spring(0)), []);
   const seen = useRef(0);
-  const flash = useRef(0);
+  const lastPress = useRef(0);
+  const activeIndex = DISKS.findIndex((d) => d.id === (inserted ?? selected));
 
   useFrame(({ clock }, rawDt) => {
     const dt = rawDt / SLOW;
     const t = clock.elapsedTime / SLOW;
-    // « clac » à l'insertion : l'ordinateur encaisse le disque, puis se repose
+    // la cartouche s'enclenche : le boîtier encaisse, puis se repose
     if (thunk.current !== seen.current) {
       seen.current = thunk.current;
-      if (!reduce) bump.v = -0.9;
-      flash.current = 1;
+      if (!reduce) bump.v = -0.7;
     }
-    bump.step(dt, { response: 0.22, damping: 0.42 });
-    flash.current = Math.max(0, flash.current - dt * 2.5);
-    if (group.current) {
-      group.current.position.y = bump.x * 0.08;
-      group.current.rotation.x = bump.x * 0.012;
+    bump.step(dt, { response: 0.2, damping: 0.45 });
+    if (group.current) group.current.position.y = bump.x * 0.05;
+
+    // le bouton rotatif pointe la cartouche survolée (6 crans), retour à zéro sinon
+    dialSpring.target = activeIndex >= 0 ? (-150 + activeIndex * 60) * (Math.PI / 180) : 0;
+    dialSpring.step(dt, { response: 0.35, damping: 0.85 });
+    if (dial.current) dial.current.rotation.y = -dialSpring.x;
+
+    // touches : celle du disque inséré reste enfoncée (verrou), celle tapée au clavier rebondit
+    if (pressed && pressed.at !== lastPress.current) {
+      lastPress.current = pressed.at;
+      const k = keys[pressed.n];
+      if (k) k.v = -2.2;
     }
-    color.set(active ? active.color : "#7c63ff");
-    if (slotGlow.current) {
-      slotGlow.current.emissive.lerp(color, 0.15);
-      slotGlow.current.emissiveIntensity =
-        (phase === "load" ? 2.6 + Math.sin(t * 26) * 1.6 : active ? 2.6 : 0.9 + Math.sin(t * 1.6) * 0.3) + flash.current * 5;
-    }
+    keys.forEach((k, i) => {
+      const latched = inserted && DISKS[i].id === inserted;
+      k.target = latched ? -1 : 0;
+      k.step(dt, { response: 0.16, damping: 0.7 });
+      const g = keyRefs.current[i];
+      if (g) g.position.y = TOP_Y + 0.035 + Math.max(-0.03, k.x * 0.03);
+    });
+
     if (led.current) {
-      led.current.emissive.lerp(color, 0.2);
-      led.current.emissiveIntensity = phase === "load" ? (Math.sin(t * 40) > 0 ? 6 : 0.6) : 2.2;
-    }
-    if (accent.current) accent.current.emissive.lerp(color, 0.1);
-    if (light.current) {
-      light.current.color.lerp(color, 0.1);
-      light.current.intensity = THREE.MathUtils.lerp(light.current.intensity, (phase === "idle" ? (active ? 5 : 3) : 8) + flash.current * 6, 0.12);
+      const on = phase === "load" ? Math.sin(t * 30) > 0 : phase !== "idle" || activeIndex >= 0;
+      led.current.emissiveIntensity = THREE.MathUtils.lerp(led.current.emissiveIntensity, on ? 2.4 : 0.05, 0.3);
     }
   });
 
-  const body = <meshPhysicalMaterial color={BODY} roughness={0.42} metalness={0.1} clearcoat={0.5} clearcoatRoughness={0.35} />;
+  const plastic = <meshPhysicalMaterial color={SHELL} roughness={0.52} roughnessMap={grain} clearcoat={0.18} clearcoatRoughness={0.6} sheen={0.2} sheenColor="#ffffff" />;
+  const alu = <meshStandardMaterial color={ALU} metalness={0.9} roughness={0.38} />;
+
+  // grille perforée du haut-parleur
+  const holes = useMemo(() => {
+    const out: [number, number][] = [];
+    for (let r = 0; r < 12; r++) for (let c = 0; c < 15; c++) out.push([DX - 1.44 + c * 0.078, 0.33 + r * 0.078]);
+    return out;
+  }, []);
+  const holeRef = useRef<THREE.InstancedMesh>(null);
+  useEffect(() => {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
+    holes.forEach(([x, y], i) => {
+      m.compose(new THREE.Vector3(x - DX, y, FRONT_Z - 0.004), q, new THREE.Vector3(1, 1, 1));
+      holeRef.current?.setMatrixAt(i, m);
+    });
+    if (holeRef.current) holeRef.current.instanceMatrix.needsUpdate = true;
+  }, [holes]);
+
+  // marquages du capot : graduation 1-6 autour du bouton, numéros des touches, nom du modèle
+  const topPrint = useMemo(
+    () =>
+      canvasTexture(1024, 700, (c) => {
+        const ctx = c as Ctx;
+        ctx.clearRect(0, 0, 1024, 700);
+        ctx.fillStyle = DARK;
+        // graduation du bouton rotatif (centre du bouton = 760, 300 dans la texture)
+        const cx = 760;
+        const cy = 300;
+        ctx.font = `500 26px ${MONO}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let i = 0; i < 6; i++) {
+          const a = ((-150 + i * 60) * Math.PI) / 180;
+          ctx.fillText(String(i + 1), cx + Math.sin(a) * 150, cy - Math.cos(a) * 150);
+          ctx.fillRect(cx + Math.sin(a) * 118 - 2, cy - Math.cos(a) * 118 - 2, 4, 4);
+        }
+        // modèle
+        ctx.textAlign = "left";
+        ctx.fontStretch = "expanded";
+        ctx.font = `700 30px ${SANS}`;
+        ctx.fillText("DT-1", 70, 610);
+        ctx.fontStretch = "normal";
+        ctx.font = `400 20px ${MONO}`;
+        ctx.fillStyle = "#6f6c66";
+        ctx.fillText("LECTEUR DE RECHERCHE", 70, 645);
+        ctx.fillText("DESIGN TOOLS", 800, 645);
+        // numéros des touches
+        ctx.fillStyle = DARK;
+        ctx.font = `500 22px ${MONO}`;
+        ctx.textAlign = "center";
+        for (let i = 0; i < 6; i++) ctx.fillText(pad2(i + 1), KEY_TX + i * KEY_STEP_TX, 470);
+      }),
+    [fonts],
+  );
+
+  const printW = BODY.w - 0.3;
+  const printH = printW * (700 / 1024);
+  const tx = (px: number) => (px / 1024 - 0.5) * printW;
+  const tz = (py: number) => (py / 700 - 0.5) * printH;
 
   return (
-    <group ref={group} position={[PC_X, 0, 0]}>
-      {/* socle */}
-      <RoundedBox args={[2.5, 0.14, 2.2]} radius={0.05} position={[0, 0.07, -0.1]} receiveShadow castShadow>
-        <meshStandardMaterial color="#0c0c0e" roughness={0.6} />
-      </RoundedBox>
-      {/* liseré néon au pied */}
-      <mesh position={[0, 0.145, 1.0]}>
-        <boxGeometry args={[2.2, 0.012, 0.01]} />
-        <meshStandardMaterial ref={accent} color="#000" emissive="#7c63ff" emissiveIntensity={2.2} toneMapped={false} />
-      </mesh>
-      {/* corps tout-en-un */}
-      <RoundedBox args={[3.0, 3.35, 2.7]} radius={0.24} smoothness={6} position={[0, 1.83, 0]} castShadow receiveShadow>
-        {body}
-      </RoundedBox>
-      {/* dos bombé du tube */}
-      <RoundedBox args={[2.4, 2.4, 1.4]} radius={0.45} smoothness={6} position={[0, 2.1, -1.5]} castShadow>
-        {body}
-      </RoundedBox>
-      {/* creux de l'écran */}
-      <RoundedBox args={[2.52, 1.98, 0.08]} radius={0.16} smoothness={6} position={[0, 2.05, 1.32]}>
-        <meshStandardMaterial color="#09090a" roughness={0.5} />
-      </RoundedBox>
-      <CrtScreen counts={counts} hover={hover} inserted={inserted} phase={phase} progress={progress} fonts={fonts} reduce={reduce} />
-      {/* vitre bombée : un reflet qui glisse sur le verre */}
-      <ScreenGlass />
-      {/* fente du lecteur + lumière */}
-      <RoundedBox args={[1.25, 0.11, 0.04]} radius={0.03} position={[0.45, 0.62, 1.35]}>
-        <meshStandardMaterial color="#050505" roughness={1} />
-      </RoundedBox>
-      <mesh position={[0.45, 0.56, 1.372]}>
-        <boxGeometry args={[1.1, 0.012, 0.01]} />
-        <meshStandardMaterial ref={slotGlow} color="#000" emissive="#7c63ff" emissiveIntensity={1} toneMapped={false} />
-      </mesh>
-      {/* voyant d'activité du lecteur */}
-      <mesh position={[1.0, 0.72, 1.37]}>
-        <boxGeometry args={[0.07, 0.025, 0.01]} />
-        <meshStandardMaterial ref={led} color="#000" emissive="#7c63ff" emissiveIntensity={2} toneMapped={false} />
-      </mesh>
-      {/* ouïes gauche */}
-      {[0, 1, 2, 3, 4, 5].map((i) => (
-        <RoundedBox key={i} args={[0.06, 0.34, 0.03]} radius={0.02} position={[-1.15 + i * 0.12, 0.64, 1.35]}>
-          <meshStandardMaterial color="#0a0a0b" roughness={0.8} />
-        </RoundedBox>
+    <group ref={group} position={[DX, 0, 0]}>
+      {/* pieds */}
+      {[
+        [-1.4, -0.9],
+        [1.4, -0.9],
+        [-1.4, 0.9],
+        [1.4, 0.9],
+      ].map(([x, z], i) => (
+        <mesh key={i} position={[x, 0.03, z]} castShadow>
+          <cylinderGeometry args={[0.1, 0.1, 0.06, 24]} />
+          <meshStandardMaterial color="#3a3836" roughness={0.8} />
+        </mesh>
       ))}
-      {/* bouton d'alimentation */}
-      <mesh position={[1.22, 0.62, 1.36]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.07, 0.07, 0.04, 24]} />
-        <meshStandardMaterial color="#d9dadf" metalness={1} roughness={0.25} />
+      {/* boîtier */}
+      <RoundedBox args={[BODY.w, BODY.h, BODY.d]} radius={0.16} smoothness={10} position={[0, BODY.y, 0]} castShadow receiveShadow>
+        {plastic}
+      </RoundedBox>
+      {/* joint de moulage : la coque est en deux parties */}
+      <mesh position={[0, BODY.y - 0.36, 0]}>
+        <boxGeometry args={[BODY.w + 0.002, 0.008, BODY.d + 0.002]} />
+        <meshStandardMaterial color="#b9b5ad" roughness={0.9} />
       </mesh>
-      <pointLight ref={light} position={[0, 2.05, 2.6]} color="#7c63ff" intensity={3} distance={5} decay={2} />
+
+      {/* grille perforée */}
+      <instancedMesh ref={holeRef} args={[undefined, undefined, holes.length]}>
+        <cylinderGeometry args={[0.021, 0.021, 0.012, 16]} />
+        <meshStandardMaterial color="#1b1a19" roughness={0.9} />
+      </instancedMesh>
+
+      {/* afficheur : cadre sombre, écran, vitre */}
+      <RoundedBox args={[1.58, 0.7, 0.05]} radius={0.04} smoothness={4} position={[DISPLAY.x - DX, DISPLAY.y, FRONT_Z]}>
+        <meshStandardMaterial color="#1a1918" roughness={0.6} />
+      </RoundedBox>
+      <Display counts={counts} selected={selected} inserted={inserted} phase={phase} progress={progress} fonts={fonts} reduce={reduce} />
+      <mesh position={[DISPLAY.x - DX, DISPLAY.y, FRONT_Z + 0.03]}>
+        <planeGeometry args={[1.5, 0.62]} />
+        <meshPhysicalMaterial transparent opacity={0.1} roughness={0.03} clearcoat={1} color="#ffffff" envMapIntensity={1.6} depthWrite={false} />
+      </mesh>
+
+      {/* fente du lecteur, avec son cadre aluminium et le témoin orange */}
+      <mesh position={[SLOT.x - DX, SLOT.y, FRONT_Z + 0.002]}>
+        <boxGeometry args={[1.3, 0.17, 0.012]} />
+        {alu}
+      </mesh>
+      <mesh position={[SLOT.x - DX, SLOT.y, FRONT_Z + 0.006]}>
+        <boxGeometry args={[1.12, 0.07, 0.012]} />
+        <meshStandardMaterial color="#0d0d0c" roughness={1} />
+      </mesh>
+      <mesh position={[SLOT.x - DX + 0.78, SLOT.y, FRONT_Z + 0.006]}>
+        <boxGeometry args={[0.07, 0.07, 0.012]} />
+        <meshStandardMaterial ref={led} color="#3a2a22" emissive={SIGNAL} emissiveIntensity={0.05} roughness={0.4} />
+      </mesh>
+
+      {/* capot : marquages imprimés */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, TOP_Y + 0.002, 0]}>
+        <planeGeometry args={[printW, printH]} />
+        <meshStandardMaterial map={topPrint} transparent roughness={0.6} depthWrite={false} />
+      </mesh>
+
+      {/* bouton rotatif aluminium (moleté) avec son repère orange */}
+      <group ref={dial} position={[tx(760), TOP_Y, tz(300)]}>
+        <mesh position={[0, 0.06, 0]} castShadow>
+          <cylinderGeometry args={[0.3, 0.31, 0.12, 64]} />
+          {alu}
+        </mesh>
+        {Array.from({ length: 48 }, (_, i) => (
+          <mesh key={i} position={[Math.sin((i / 48) * Math.PI * 2) * 0.305, 0.06, Math.cos((i / 48) * Math.PI * 2) * 0.305]} rotation={[0, (i / 48) * Math.PI * 2, 0]}>
+            <boxGeometry args={[0.012, 0.1, 0.012]} />
+            <meshStandardMaterial color="#9f9e9a" metalness={1} roughness={0.4} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0.121, 0]}>
+          <cylinderGeometry args={[0.24, 0.24, 0.004, 64]} />
+          <meshStandardMaterial color="#d6d5d1" metalness={1} roughness={0.18} />
+        </mesh>
+        <mesh position={[0, 0.125, -0.16]}>
+          <boxGeometry args={[0.03, 0.006, 0.14]} />
+          <meshStandardMaterial color={SIGNAL} roughness={0.5} />
+        </mesh>
+      </group>
+
+      {/* six touches, une par cartouche */}
+      {DISKS.map((d, i) => (
+        <group
+          key={d.id}
+          ref={(g) => {
+            keyRefs.current[i] = g;
+          }}
+          position={[tx(KEY_TX + i * KEY_STEP_TX), TOP_Y + 0.035, tz(360)]}
+        >
+          <RoundedBox args={[0.2, 0.07, 0.42]} radius={0.015} smoothness={3} castShadow>
+            <meshPhysicalMaterial color="#ecebe6" roughness={0.45} clearcoat={0.3} />
+          </RoundedBox>
+          {inserted === d.id ? (
+            <mesh position={[0, 0.037, -0.13]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.06, 0.06]} />
+              <meshStandardMaterial color={SIGNAL} />
+            </mesh>
+          ) : null}
+        </group>
+      ))}
     </group>
   );
 }
+const KEY_TX = 104;
+const KEY_STEP_TX = 76;
 
-function ScreenGlass() {
-  const geometry = useMemo(() => bulgedPlane(2.32, 1.78, 0.075), []);
-  return (
-    <mesh geometry={geometry} position={[0, 2.05, 1.345]}>
-      <meshPhysicalMaterial transparent opacity={0.07} roughness={0.04} metalness={0} clearcoat={1} color="#ffffff" envMapIntensity={1.2} depthWrite={false} />
-    </mesh>
-  );
-}
+// ---------- Afficheur (texture canvas) ----------
 
-function bulgedPlane(w: number, h: number, depth: number) {
-  const g = new THREE.PlaneGeometry(w, h, 32, 24);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i) / (w / 2);
-    const y = p.getY(i) / (h / 2);
-    p.setZ(i, depth * (1 - x * x * 0.6) * (1 - y * y * 0.6));
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-// ---------- Écran (texture canvas) ----------
-
-function CrtScreen({ counts, hover, inserted, phase, progress, fonts, reduce }: { counts: Counts; hover: DiskId | null; inserted: DiskId | null; phase: Phase; progress: React.RefObject<number>; fonts: boolean; reduce: boolean }) {
+function Display({ counts, selected, inserted, phase, progress, fonts, reduce }: { counts: Counts; selected: DiskId | null; inserted: DiskId | null; phase: Phase; progress: React.RefObject<number>; fonts: boolean; reduce: boolean }) {
   const W = 1024;
-  const H = 768;
+  const H = 424;
   const { canvas, texture } = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = W;
@@ -356,249 +507,177 @@ function CrtScreen({ counts, hover, inserted, phase, progress, fonts, reduce }: 
     texture.anisotropy = 8;
     return { canvas, texture };
   }, []);
-  const geometry = useMemo(() => bulgedPlane(2.3, 1.76, 0.06), []);
-
   const acc = useRef(0);
   const bootAt = useRef(-1);
-  const blob = useRef({ c1: new THREE.Color("#7c63ff"), c2: new THREE.Color("#1b1640"), t1: new THREE.Color(), t2: new THREE.Color() });
+
   useFrame(({ clock }, dt) => {
     acc.current += dt;
     if (acc.current < 1 / 30) return;
     acc.current = 0;
     const t = clock.elapsedTime / SLOW;
     if (bootAt.current < 0) bootAt.current = t;
-    const boot = reduce ? 1 : clamp01((t - bootAt.current - 0.35) / 1.0);
-    const d = DISKS.find((x) => x.id === (inserted ?? hover)) ?? null;
-    const b = blob.current;
-    b.c1.lerp(b.t1.set(d ? d.color : "#7c63ff"), 0.18);
-    b.c2.lerp(b.t2.set(d ? d.ink : "#1b1640"), 0.18);
-    drawScreen(canvas.getContext("2d")!, W, H, { counts, disk: d, phase, inserted: !!inserted, progress: progress.current ?? 0, t, fonts, c1: b.c1, c2: b.c2, boot });
+    const since = reduce ? 9 : t - bootAt.current;
+    const d = DISKS.find((x) => x.id === (inserted ?? selected)) ?? null;
+    drawDisplay(canvas.getContext("2d")!, W, H, { counts, disk: d, phase, inserted: !!inserted, progress: progress.current ?? 0, t, since, fonts });
     texture.needsUpdate = true;
   });
 
   return (
-    <mesh geometry={geometry} position={[0, 2.05, 1.34]}>
+    <mesh position={[DISPLAY.x - DX, DISPLAY.y, FRONT_Z + 0.027]}>
+      <planeGeometry args={[1.46, 0.6]} />
       <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
 }
 
-function drawScreen(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  s: { counts: Counts; disk: Disk | null; phase: Phase; inserted: boolean; progress: number; t: number; fonts: boolean; c1: THREE.Color; c2: THREE.Color; boot: number },
-) {
-  const sans = s.fonts ? SANS : "sans-serif";
+type Ctx = CanvasRenderingContext2D & { fontStretch?: string; letterSpacing?: string };
+
+function drawDisplay(c: CanvasRenderingContext2D, W: number, H: number, s: { counts: Counts; disk: Disk | null; phase: Phase; inserted: boolean; progress: number; t: number; since: number; fonts: boolean }) {
+  const ctx = c as Ctx;
+  const sans = s.fonts ? SANS : "Arial";
   const mono = s.fonts ? MONO : "monospace";
-  ctx.fillStyle = "#08080a";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = LCD_BG;
   ctx.fillRect(0, 0, W, H);
-  // halo flou (dégradé de la disquette survolée)
-  const bx = W * 0.62 + Math.sin(s.t * 0.4) * 30;
-  const by = H * 0.52 + Math.cos(s.t * 0.3) * 20;
-  const g = ctx.createRadialGradient(bx, by, 10, bx, by, 440);
-  g.addColorStop(0, `#${s.c1.getHexString()}`);
-  g.addColorStop(0.55, `#${s.c2.getHexString()}aa`);
-  g.addColorStop(1, "rgba(8,8,10,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  // trame de points
-  ctx.fillStyle = "rgba(255,255,255,0.10)";
-  for (let y = 12; y < H; y += 24) for (let x = 12; x < W; x += 24) ctx.fillRect(x, y, 2, 2);
+  if (s.since < 0.25) return; // écran éteint
+  const test = s.since < 0.7; // autotest : tous les segments allumés
+  ctx.globalAlpha = clamp01((s.since - 0.25) / 0.15);
 
-  const X = 80;
-  ctx.fillStyle = "#fff";
+  const X = 46;
   ctx.textBaseline = "alphabetic";
-  ctx.font = `600 30px ${sans}`;
-  ctx.fillText("Design-Tools", X, 90);
-  ctx.font = `400 22px ${mono}`;
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.textAlign = "left";
+  ctx.letterSpacing = "2px";
+  ctx.fontStretch = "normal";
+  ctx.font = `500 22px ${mono}`;
+  ctx.fillStyle = "rgba(235,232,225,0.55)";
   const idx = s.disk ? DISKS.indexOf(s.disk) + 1 : 0;
-  const right = `{${String(idx).padStart(2, "0")}}`;
-  ctx.fillText(right, W - X - ctx.measureText(right).width, 90);
+  ctx.fillText(`DT-1  ·  CANAL ${test ? "88" : pad2(idx)}`, X, 56);
+  let state = s.inserted ? (s.phase === "load" || s.phase === "done" ? "LECTURE" : "INSERTION") : s.disk ? "SÉLECTION" : "PRÊT";
+  if (test) state = "AUTOTEST";
+  ctx.textAlign = "right";
+  ctx.fillText(state, W - X - 26, 56);
+  ctx.textAlign = "left";
+  const blink = s.phase === "load" ? Math.sin(s.t * 18) > 0 : true;
+  ctx.fillStyle = s.inserted || s.disk || test ? (blink ? SIGNAL : "rgba(226,86,31,0.25)") : "rgba(235,232,225,0.35)";
+  ctx.fillRect(W - X - 14, 40, 14, 14);
 
-  let title = "Insérez";
-  let soft = "une disquette";
-  let big = String(DISKS.length).padStart(2, "0");
-  let unit = "disques";
-  let ratio = (Math.sin(s.t * 0.8) + 1) / 2;
-  let foot = "Glisse une disquette dans la fente, ou clique-la";
-  if (s.inserted && s.disk) {
-    title = "Lecture";
-    soft = s.disk.titre;
-    const p = s.phase === "fly" ? 0 : s.progress;
-    big = String(Math.round(easeOut(p) * 100));
+  let big = test ? "88" : pad2(DISKS.length);
+  let unit = "cartouches";
+  let name = "Insérer";
+  let sub = "une cartouche";
+  let ratio = test ? 1 : 0;
+  if (!test && s.inserted && s.disk) {
+    const p = s.phase === "fly" ? 0 : easeOut(s.progress);
+    big = String(Math.round(p * 100)).padStart(2, "0");
     unit = "%";
-    ratio = easeOut(p);
-    foot = p >= 1 ? "Prêt" : s.phase === "fly" ? "Disque détecté…" : "Chargement du disque…";
-  } else if (s.disk) {
+    name = s.disk.court;
+    sub = s.disk.titre;
+    ratio = p;
+  } else if (!test && s.disk) {
     const n = s.counts[s.disk.id];
-    title = s.disk.court;
-    soft = s.disk.titre === s.disk.court ? s.disk.skill.toLowerCase() : s.disk.titre;
-    big = String(n).padStart(2, "0");
+    big = pad2(n);
     unit = n > 1 ? s.disk.unit[1] : s.disk.unit[0];
+    name = s.disk.court;
+    sub = s.disk.titre === s.disk.court ? s.disk.skill.toLowerCase() : s.disk.titre;
     ratio = Math.min(1, n / 12);
-    foot = s.disk.desc;
   }
-  ctx.fillStyle = "#fff";
-  ctx.font = `700 64px ${sans}`;
-  ctx.fillText(title, X, 200);
-  ctx.fillStyle = "rgba(255,255,255,0.5)";
-  ctx.font = `600 40px ${sans}`;
-  ctx.fillText(soft.length > 30 ? soft.slice(0, 29) + "…" : soft, X, 250);
 
-  ctx.fillStyle = "#fff";
-  ctx.font = `500 210px ${sans}`;
+  ctx.letterSpacing = "0px";
+  ctx.fillStyle = LCD_INK;
+  ctx.fontStretch = "expanded";
+  ctx.font = `700 168px ${sans}`;
+  ctx.fillText(big, X - 6, 250);
   const bw = ctx.measureText(big).width;
-  const bxPos = (W - bw) / 2 - 40;
-  ctx.fillText(big, bxPos, 500);
-  ctx.font = `500 34px ${sans}`;
-  ctx.fillStyle = "rgba(255,255,255,0.65)";
-  ctx.fillText(unit, bxPos + bw + 14, 400);
+  ctx.fontStretch = "normal";
+  ctx.font = `500 22px ${mono}`;
+  ctx.letterSpacing = "2px";
+  ctx.fillStyle = "rgba(235,232,225,0.6)";
+  ctx.fillText(unit.toUpperCase(), X + bw + 14, 250);
 
-  // graduations
+  const RX = 560;
+  ctx.letterSpacing = "0px";
+  ctx.fillStyle = LCD_INK;
+  ctx.fontStretch = "expanded";
+  ctx.font = `700 44px ${sans}`;
+  ctx.fillText(test ? "" : name.toUpperCase(), RX, 150);
+  if (test) ctx.fillRect(RX, 112, 380, 40);
+  ctx.fontStretch = "normal";
+  ctx.font = `400 22px ${mono}`;
+  ctx.letterSpacing = "2px";
+  ctx.fillStyle = "rgba(235,232,225,0.6)";
+  const subTxt = (test ? "" : sub).toUpperCase();
+  ctx.fillText(subTxt.length > 26 ? subTxt.slice(0, 25) + "…" : subTxt, RX, 194);
+
+  // règle graduée + aiguille orange
   const x0 = X;
   const x1 = W - X;
-  const yT = 590;
-  for (let i = 0; i <= 60; i++) {
-    const x = x0 + ((x1 - x0) * i) / 60;
+  const yT = 340;
+  for (let i = 0; i <= 50; i++) {
+    const x = x0 + ((x1 - x0) * i) / 50;
     const major = i % 10 === 0;
-    const lit = s.inserted && i / 60 <= ratio;
-    ctx.fillStyle = lit ? `#${s.c1.getHexString()}` : major ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.4)";
-    ctx.fillRect(x, yT - (major ? 26 : 14), 2, major ? 26 : 14);
+    ctx.fillStyle = major ? "rgba(235,232,225,0.85)" : "rgba(235,232,225,0.35)";
+    ctx.fillRect(x, yT - (major ? 26 : 12), 2, major ? 26 : 12);
   }
-  const mx = x0 + (x1 - x0) * ratio;
-  ctx.fillStyle = "#fff";
-  ctx.shadowColor = "#fff";
-  ctx.shadowBlur = 16;
-  ctx.fillRect(mx - 2, yT - 44, 4, 52);
-  ctx.beginPath();
-  ctx.moveTo(mx - 12, yT + 22);
-  ctx.lineTo(mx + 12, yT + 22);
-  ctx.lineTo(mx, yT + 6);
-  ctx.fill();
-  ctx.shadowBlur = 0;
+  ctx.font = `400 18px ${mono}`;
+  ctx.letterSpacing = "0px";
+  ctx.fillStyle = "rgba(235,232,225,0.45)";
+  for (let i = 0; i <= 5; i++) ctx.fillText(String(i * 20), x0 + ((x1 - x0) * i) / 5 - 6, yT + 34);
+  ctx.fillStyle = SIGNAL;
+  ctx.fillRect(x0 + (x1 - x0) * ratio - 2, yT - 46, 4, 54);
+  ctx.globalAlpha = 1;
 
-  ctx.font = `500 26px ${sans}`;
-  ctx.fillStyle = "rgba(255,255,255,0.6)";
-  ctx.fillText(foot.length > 58 ? foot.slice(0, 57) + "…" : foot, X, 690);
-
-  // pendant la lecture : une bande lumineuse balaie l'écran
-  if (s.phase === "load") {
-    const sy = (s.t * 900) % (H + 200) - 100;
-    const sg = ctx.createLinearGradient(0, sy - 90, 0, sy + 10);
-    sg.addColorStop(0, "rgba(255,255,255,0)");
-    sg.addColorStop(1, "rgba(255,255,255,0.12)");
-    ctx.fillStyle = sg;
-    ctx.fillRect(0, sy - 90, W, 100);
-  }
-  // fin de lecture : l'écran s'illumine, la page prend le relais
-  if (s.phase === "done" || (s.phase === "load" && s.progress > 0.8)) {
-    const a = s.phase === "done" ? 0.85 : ((s.progress - 0.8) / 0.2) * 0.85;
-    ctx.fillStyle = `rgba(255,255,255,${a})`;
-    ctx.fillRect(0, 0, W, H);
-  }
-
-  // clin d'œil rétro : lignes de balayage légères + vignette
-  ctx.fillStyle = "rgba(0,0,0,0.16)";
-  for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
-  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, W * 0.72);
-  v.addColorStop(0, "rgba(0,0,0,0)");
-  v.addColorStop(1, "rgba(0,0,0,0.7)");
-  ctx.fillStyle = v;
-  ctx.fillRect(0, 0, W, H);
-
-  // allumage cathodique : un trait qui s'étire, puis s'ouvre en hauteur
-  if (s.boot < 1) {
-    const a = easeOut(clamp01(s.boot / 0.35));
-    const b = easeOut(clamp01((s.boot - 0.3) / 0.5));
-    const ww = Math.max(4, W * a);
-    const hh = Math.max(3, H * b);
-    const rx = (W - ww) / 2;
-    const ry = (H - hh) / 2;
-    ctx.fillStyle = "#020203";
-    ctx.beginPath();
-    ctx.rect(0, 0, W, H);
-    ctx.rect(rx, ry, ww, hh);
-    ctx.fill("evenodd");
-    ctx.fillStyle = `rgba(235,240,255,${(1 - b) * 0.95})`;
-    ctx.fillRect(rx, ry, ww, hh);
-  }
+  // trame d'afficheur, à peine visible
+  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
 }
 
-// ---------- Clavier ----------
+// ---------- Présentoir ----------
 
-function Keyboard({ pressed }: { pressed: { n: number; at: number } | null }) {
-  const keys = useMemo(() => {
-    const out: { p: [number, number]; w: number; accent?: boolean }[] = [];
-    for (let r = 0; r < 4; r++) {
-      const n = 13 - (r === 3 ? 1 : 0);
-      for (let c = 0; c < n; c++) out.push({ p: [-1.38 + c * 0.215 + r * 0.05, -0.34 + r * 0.2], w: 0.17 });
-    }
-    out.push({ p: [-0.1, 0.46], w: 1.3 });
-    out.push({ p: [1.36, -0.34], w: 0.2, accent: true });
-    return out;
-  }, []);
-  const refs = useRef<(THREE.Mesh | null)[]>([]);
-  const springs = useMemo(() => keys.map(() => new Spring(0)), [keys]);
-  const last = useRef(0);
+const STAND = { x: 2.55, w: 3.3 };
 
-  useFrame((_, dt) => {
-    // touches 1 à 6 du vrai clavier = touches 1 à 6 de la rangée du haut
-    if (pressed && pressed.at !== last.current) {
-      last.current = pressed.at;
-      const s = springs[1 + pressed.n];
-      if (s) s.v = -1.6;
-    }
-    springs.forEach((s, i) => {
-      s.step(dt, { response: 0.18, damping: 0.6 });
-      const m = refs.current[i];
-      if (m) m.position.y = 0.17 + Math.max(-0.05, s.x * 0.05);
-    });
-  });
-
+function Stand() {
+  const grain = useGrain();
+  const mat = <meshPhysicalMaterial color="#d6d3cc" roughness={0.6} roughnessMap={grain} clearcoat={0.1} />;
   return (
-    <group position={[PC_X, 0, 2.55]} rotation={[0.05, 0, 0]}>
-      <RoundedBox args={[3.4, 0.14, 1.25]} radius={0.06} position={[0, 0.07, 0]} castShadow receiveShadow>
-        <meshPhysicalMaterial color={BODY} roughness={0.45} clearcoat={0.4} />
+    <group position={[STAND.x, 0, 0]}>
+      {/* marche avant, marche arrière : deux rangées de cartouches */}
+      <RoundedBox args={[STAND.w, 0.12, 1.1]} radius={0.03} smoothness={4} position={[0, 0.06, 0.55]} castShadow receiveShadow>
+        {mat}
       </RoundedBox>
-      {keys.map((k, i) => (
-        <RoundedBox
-          key={i}
-          ref={(m: THREE.Mesh | null) => {
-            refs.current[i] = m;
-          }}
-          args={[k.w, 0.07, 0.16]}
-          radius={0.025}
-          smoothness={2}
-          position={[k.p[0], 0.17, k.p[1]]}
-          castShadow
-        >
-          {k.accent ? <meshStandardMaterial color="#d4e04a" emissive="#d4e04a" emissiveIntensity={0.6} roughness={0.4} /> : <meshStandardMaterial color="#202024" roughness={0.6} />}
-        </RoundedBox>
+      <RoundedBox args={[STAND.w, 0.62, 1.0]} radius={0.03} smoothness={4} position={[0, 0.31, -0.5]} castShadow receiveShadow>
+        {mat}
+      </RoundedBox>
+      {/* rainures aluminium où reposent les cartouches */}
+      {[
+        [0.12, 0.58],
+        [0.62, -0.42],
+      ].map(([y, z], i) => (
+        <mesh key={i} position={[0, y + 0.004, z]}>
+          <boxGeometry args={[STAND.w - 0.12, 0.012, 0.08]} />
+          <meshStandardMaterial color={ALU} metalness={1} roughness={0.3} />
+        </mesh>
       ))}
     </group>
   );
 }
 
-// ---------- Disquette ----------
+// ---------- Cartouche ----------
 
-const DISK_W = 0.9;
-const DISK_H = 0.94;
-const DISK_T = 0.045;
+const CW = 0.9;
+const CH = 0.95;
+const CT = 0.07;
 
 function restPose(i: number) {
-  const col = i % 2;
-  const row = Math.floor(i / 2);
-  return {
-    pos: new THREE.Vector3(1.6 + col * 1.15, 3.05 - row * 1.18, 1.5 + col * 0.15),
-    rot: [-0.08, -0.32, col ? 0.05 : -0.04] as [number, number, number],
-  };
+  const col = i % 3;
+  const row = Math.floor(i / 3);
+  const x = STAND.x - 1.06 + col * 1.06;
+  const rot: [number, number, number] = [-0.16, -0.12, 0];
+  return row === 0 ? { pos: new THREE.Vector3(x, 0.12 + CH / 2 - 0.02, 0.6), rot } : { pos: new THREE.Vector3(x, 0.62 + CH / 2 - 0.02, -0.4), rot };
 }
 
 type Mode = "intro" | "idle" | "drag" | "align" | "slide" | "gone" | "eject";
 
-function FloppyDisk({
+function Cartridge({
   disk,
   index,
   count,
@@ -626,27 +705,24 @@ function FloppyDisk({
   onSeated: () => void;
 }) {
   const ref = useRef<THREE.Group>(null);
-  const platter = useRef<THREE.Group>(null);
+  const signal = useRef<THREE.MeshStandardMaterial>(null);
   const rest = useMemo(() => restPose(index), [index]);
+  const grain = useGrain();
 
-  // pose de départ : rangée hors champ (arrivée), dans la fente (éjection) ou au repos
   const init = useMemo(() => {
     if (reduce) return { mode: "idle" as Mode, pos: rest.pos.clone(), rot: rest.rot };
-    if (ejecting) return { mode: "eject" as Mode, pos: new THREE.Vector3(SLOT.x, SLOT.y, SLOT.z - 0.5), rot: INSERT_ROT };
-    return { mode: "intro" as Mode, pos: new THREE.Vector3(rest.pos.x + 1.3, rest.pos.y - 1.4, rest.pos.z - 1.6), rot: [0.9, -1.2, 0.6] as [number, number, number] };
+    if (ejecting) return { mode: "eject" as Mode, pos: new THREE.Vector3(SLOT.x, SLOT.y, SLOT.z - 0.6), rot: INSERT_ROT };
+    // arrivée : chaque cartouche descend dans son logement
+    return { mode: "intro" as Mode, pos: new THREE.Vector3(rest.pos.x, rest.pos.y + 1.6, rest.pos.z), rot: rest.rot };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mode = useRef<Mode>(init.mode);
   const pos = useMemo(() => new Spring3(init.pos.x, init.pos.y, init.pos.z), [init]);
   const rot = useMemo(() => new Spring3(...init.rot), [init]);
-  const scale = useMemo(() => new Spring(init.mode === "intro" ? 0 : 1), [init]);
-  const spin = useMemo(() => new Spring(0.6), []);
   const cfg = useRef<SpringCfg>(BOUNCY);
   const born = useRef(-1);
   const tilt = useRef({ x: 0, y: 0 });
   const seatedSent = useRef(false);
-
-  // glisser-lancer
   const drag = useRef({
     id: -1,
     plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),
@@ -657,7 +733,7 @@ function FloppyDisk({
     moved: false,
   });
 
-  // L'insertion démarre de la pose affichée, avec la vitesse en cours (clic, lancer ou clavier).
+  // L'insertion part de la pose affichée, avec la vitesse en cours (clic, lancer ou clavier)
   useEffect(() => {
     if (state === "inserting" && mode.current !== "align" && mode.current !== "slide" && mode.current !== "gone") {
       mode.current = "align";
@@ -665,16 +741,41 @@ function FloppyDisk({
     }
   }, [state]);
 
-  const label = useMemo(() => {
-    const c = document.createElement("canvas");
-    c.width = 640;
-    c.height = 440;
-    drawLabel(c.getContext("2d")!, disk, index, count, fonts);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    return tex;
-  }, [disk, index, count, fonts]);
+  const label = useMemo(
+    () =>
+      canvasTexture(640, 400, (c) => {
+        const ctx = c as Ctx;
+        const sans = fonts ? SANS : "Arial";
+        const mono = fonts ? MONO : "monospace";
+        ctx.fillStyle = "#f1efea";
+        ctx.fillRect(0, 0, 640, 400);
+        ctx.fillStyle = DARK;
+        ctx.fillRect(0, 0, 640, 6);
+        ctx.font = `500 26px ${mono}`;
+        ctx.letterSpacing = "3px";
+        ctx.fillText(`N° ${pad2(index + 1)}`, 36, 64);
+        ctx.textAlign = "right";
+        ctx.fillText(disk.skill, 604, 64);
+        ctx.textAlign = "left";
+        ctx.letterSpacing = "0px";
+        ctx.fontStretch = "expanded";
+        ctx.font = `700 ${disk.court.length > 8 ? 70 : 84}px ${sans}`;
+        ctx.fillText(disk.court.toUpperCase(), 32, 200);
+        ctx.fontStretch = "normal";
+        ctx.fillStyle = "rgba(37,36,34,0.2)";
+        ctx.fillRect(36, 246, 568, 2);
+        ctx.fillStyle = DARK;
+        ctx.fontStretch = "expanded";
+        ctx.font = `700 64px ${sans}`;
+        ctx.fillText(pad2(count), 32, 340);
+        const w = ctx.measureText(pad2(count)).width;
+        ctx.fontStretch = "normal";
+        ctx.font = `500 22px ${mono}`;
+        ctx.letterSpacing = "3px";
+        ctx.fillText((count > 1 ? disk.unit[1] : disk.unit[0]).toUpperCase(), 32 + w + 16, 338);
+      }),
+    [disk, index, count, fonts],
+  );
 
   useFrame(({ clock }, rawDt) => {
     const g = ref.current;
@@ -686,87 +787,76 @@ function FloppyDisk({
     const m = mode.current;
 
     if (m === "intro") {
-      // distribution en cascade : chaque disque arrive un peu après le précédent
-      if (age > 0.55 + index * 0.08) {
+      if (age > 0.35 + index * 0.07) {
         mode.current = "idle";
-        cfg.current = { response: 0.75, damping: 0.78 };
+        cfg.current = { response: 0.55, damping: 0.82 };
       }
     } else if (m === "eject") {
-      // ressort d'abord tout droit de la fente, puis rejoint sa place avec un rebond
-      if (age > 0.55) {
-        pos.to(SLOT_FRONT.x, SLOT_FRONT.y, SLOT_FRONT.z + 0.2);
-        pos.step(dt, { response: 0.32, damping: 1 });
+      if (age > 0.6) {
+        pos.to(SLOT_FRONT.x, SLOT_FRONT.y, SLOT_FRONT.z + 0.15);
+        pos.step(dt, { response: 0.3, damping: 1 });
         if (pos.z.x > SLOT.z + 0.75) {
           mode.current = "idle";
           cfg.current = BOUNCY;
         }
       }
     } else if (m === "idle") {
-      const bob = reduce ? 0 : Math.sin(t * 0.9 + index * 1.3) * 0.05;
-      pos.to(rest.pos.x, rest.pos.y + bob + (hovered ? 0.08 : 0), rest.pos.z + (hovered ? 0.6 : 0));
-      if (hovered) rot.to(-0.05 - tilt.current.y * 0.45, -0.1 + tilt.current.x * 0.55, 0);
+      // survol : la cartouche sort à moitié de son logement et se tourne vers nous
+      pos.to(rest.pos.x, rest.pos.y + (hovered ? 0.32 : 0), rest.pos.z + (hovered ? 0.22 : 0));
+      if (hovered) rot.to(-0.08 - tilt.current.y * 0.12, tilt.current.x * 0.16, 0);
       else rot.to(...rest.rot);
       pos.step(dt, cfg.current);
       rot.step(dt, cfg.current);
     } else if (m === "drag") {
-      // suivi 1:1 en x/y ; l'inclinaison suit la vitesse (le disque « traîne » un peu)
-      rot.to(clamp(pos.y.v * 0.05, -0.5, 0.5) - 0.05, clamp(pos.x.v * 0.04, -0.4, 0.4), clamp(-pos.x.v * 0.06, -0.5, 0.5));
-      rot.step(dt, { response: 0.22, damping: 0.75 });
+      rot.to(clamp(pos.y.v * 0.04, -0.4, 0.4) - 0.1, clamp(pos.x.v * 0.035, -0.35, 0.35), clamp(-pos.x.v * 0.05, -0.4, 0.4));
+      rot.step(dt, { response: 0.22, damping: 0.8 });
       pos.z.step(dt, { response: 0.25, damping: 1 });
     } else if (m === "align") {
       pos.to(SLOT_FRONT.x, SLOT_FRONT.y, SLOT_FRONT.z);
       rot.to(...INSERT_ROT);
       pos.step(dt, { response: 0.42, damping: 1 });
       rot.step(dt, { response: 0.36, damping: 1 });
-      if (pos.dist() < 0.06 && rot.dist() < 0.06) mode.current = "slide";
+      if (pos.dist() < 0.05 && rot.dist() < 0.05) mode.current = "slide";
     } else if (m === "slide") {
-      pos.to(SLOT.x, SLOT.y, SLOT.z - 0.5);
+      pos.to(SLOT.x, SLOT.y, SLOT.z - 0.6);
       rot.to(...INSERT_ROT);
-      pos.step(dt, { response: 0.26, damping: 1 });
+      pos.step(dt, { response: 0.24, damping: 1 });
       rot.step(dt, { response: 0.2, damping: 1 });
-      if (!seatedSent.current && pos.z.x < SLOT.z - 0.1) {
+      if (!seatedSent.current && pos.z.x < SLOT.z - 0.15) {
         seatedSent.current = true;
         onSeated();
       }
-      if (pos.z.x < SLOT.z - 0.45) mode.current = "gone";
+      if (pos.z.x < SLOT.z - 0.55) mode.current = "gone";
     }
 
-    const sc = m === "intro" ? 0 : m === "idle" && hovered ? 1.08 : m === "drag" ? 1.12 : 1;
-    scale.target = sc;
-    scale.step(dt, { response: 0.3, damping: 0.8 });
-    spin.target = m === "align" || m === "slide" ? 16 : hovered || m === "drag" ? 7 : 0.5;
-    spin.step(dt, { response: 0.6, damping: 1 });
-    if (platter.current) platter.current.rotation.z -= spin.x * dt;
+    if (signal.current) signal.current.emissiveIntensity = THREE.MathUtils.lerp(signal.current.emissiveIntensity, hovered || m === "align" || m === "slide" ? 1.6 : 0, 0.25);
 
     g.position.set(pos.x.x, pos.y.x, pos.z.x);
     g.rotation.set(rot.x.x, rot.y.x, rot.z.x);
-    g.scale.setScalar(scale.x);
-    g.visible = m !== "gone" && scale.x > 0.01;
+    g.visible = m !== "gone" && m !== "intro";
   });
 
   const interactive = state === "idle";
-
   const local = (e: ThreeEvent<PointerEvent>) => {
     const p = ref.current!.worldToLocal(e.point.clone());
-    tilt.current = { x: clamp(p.x / (DISK_W / 2), -1, 1), y: clamp(p.y / (DISK_H / 2), -1, 1) };
+    tilt.current = { x: clamp(p.x / (CW / 2), -1, 1), y: clamp(p.y / (CH / 2), -1, 1) };
   };
 
   const down = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!interactive || mode.current === "eject") return;
+    if (!interactive || mode.current === "eject" || mode.current === "intro") return;
     (e.target as unknown as Element).setPointerCapture?.(e.pointerId);
     const d = drag.current;
     d.id = e.pointerId;
     d.moved = false;
-    // plan de glisse parallèle à l'écran, à la profondeur du disque soulevé
-    const z = pos.z.x;
+    const z = pos.z.x + 0.6;
     d.plane.set(new THREE.Vector3(0, 0, 1), -z);
     e.ray.intersectPlane(d.plane, d.hit);
     d.offset.set(pos.x.x - d.hit.x, pos.y.x - d.hit.y, 0); // on respecte l'endroit saisi
     d.start = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, t: performance.now() };
     d.hist = [{ t: performance.now(), x: pos.x.x, y: pos.y.x }];
     mode.current = "drag";
-    pos.z.target = z + 0.5;
+    pos.z.target = z;
     onDrag(disk.id);
     onHover(disk.id);
     document.body.style.cursor = "grabbing";
@@ -782,7 +872,7 @@ function FloppyDisk({
     if (!e.ray.intersectPlane(d.plane, d.hit)) return;
     const now = performance.now();
     const x = d.hit.x + d.offset.x;
-    const y = Math.max(0.35, d.hit.y + d.offset.y);
+    const y = Math.max(0.5, d.hit.y + d.offset.y);
     d.hist.push({ t: now, x, y });
     while (d.hist.length > 2 && now - d.hist[0].t > 90) d.hist.shift();
     const first = d.hist[0];
@@ -800,17 +890,16 @@ function FloppyDisk({
     onDrag(null);
     document.body.style.cursor = "grab";
     const quick = !d.moved && performance.now() - d.start.t < 400;
-    // projection de l'élan : on décide de la destination d'après où le geste allait
+    // projection de l'élan : la destination dépend d'où le geste allait
     const px = pos.x.x + project(pos.x.v * 1000) / 1000;
     const py = pos.y.x + project(pos.y.v * 1000) / 1000;
-    const towardSlot = Math.hypot(px - SLOT.x, (py - SLOT.y) * 0.7) < 1.9 || (px < PC_X + 1.4 && py < 2.4);
-    if (quick || towardSlot) {
-      if (!reduce) mode.current = "align";
-      else mode.current = "idle";
+    const towardReader = px < DX + BODY.w / 2 + 0.3 && py < 2.6;
+    if (quick || towardReader) {
+      mode.current = reduce ? "idle" : "align";
       onInsert(disk.id);
     } else {
       mode.current = "idle";
-      cfg.current = BOUNCY; // retour avec la vitesse du lâcher, et un petit rebond
+      cfg.current = BOUNCY; // retour au logement avec la vitesse du lâcher
     }
   };
 
@@ -818,6 +907,7 @@ function FloppyDisk({
     <group
       ref={ref}
       position={init.pos.toArray()}
+      visible={false}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
         if (!interactive) return;
@@ -837,98 +927,41 @@ function FloppyDisk({
       onPointerUp={up}
       onPointerCancel={up}
     >
-      {/* coque en plastique fumé translucide */}
-      <RoundedBox args={[DISK_W, DISK_H, DISK_T]} radius={0.02} smoothness={3} castShadow>
-        <meshPhysicalMaterial color="#2a2a32" roughness={0.28} metalness={0} transmission={0.55} thickness={0.25} ior={1.45} clearcoat={1} clearcoatRoughness={0.15} />
+      {/* coque */}
+      <RoundedBox args={[CW, CH, CT]} radius={0.022} smoothness={4} castShadow receiveShadow>
+        <meshPhysicalMaterial color={disk.color} roughness={0.42} roughnessMap={grain} clearcoat={0.25} clearcoatRoughness={0.5} />
       </RoundedBox>
-      {/* disque magnétique + moyeu métal : il tourne, plus vite au survol et à la lecture */}
-      <group ref={platter} position={[0, 0.06, 0]}>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.34, 0.34, 0.006, 48]} />
-          <meshStandardMaterial color="#0c0c0f" roughness={0.3} metalness={0.6} />
+      {/* volet aluminium coulissant (en haut) et sa fenêtre */}
+      <mesh position={[0.08, 0.31, 0]} castShadow>
+        <boxGeometry args={[0.46, 0.3, CT + 0.008]} />
+        <meshStandardMaterial color={ALU} metalness={1} roughness={0.28} />
+      </mesh>
+      <mesh position={[0.15, 0.32, CT / 2 + 0.0045]}>
+        <boxGeometry args={[0.11, 0.19, 0.002]} />
+        <meshStandardMaterial color="#121211" roughness={0.7} />
+      </mesh>
+      {/* étiquette imprimée */}
+      <mesh position={[0, -0.17, CT / 2 + 0.001]}>
+        <planeGeometry args={[0.78, 0.49]} />
+        <meshStandardMaterial map={label} roughness={0.75} />
+      </mesh>
+      {/* languette de protection en écriture */}
+      <mesh position={[-0.37, 0.4, CT / 2 + 0.001]}>
+        <planeGeometry args={[0.07, 0.07]} />
+        <meshStandardMaterial color="#121211" roughness={0.8} />
+      </mesh>
+      {/* témoin orange : n'apparaît qu'au survol et à l'insertion */}
+      <mesh position={[-0.37, 0.27, CT / 2 + 0.002]}>
+        <planeGeometry args={[0.05, 0.05]} />
+        <meshStandardMaterial ref={signal} color={disk.color} emissive={SIGNAL} emissiveIntensity={0} roughness={0.5} />
+      </mesh>
+      {/* stries de préhension sur la tranche basse */}
+      {[0, 1, 2, 3].map((k) => (
+        <mesh key={k} position={[-0.12 + k * 0.08, -CH / 2 - 0.0005, 0]}>
+          <boxGeometry args={[0.03, 0.004, CT * 0.7]} />
+          <meshStandardMaterial color="#000" transparent opacity={0.25} />
         </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -0.012]}>
-          <cylinderGeometry args={[0.11, 0.11, 0.008, 32]} />
-          <meshStandardMaterial color="#b9bcc3" roughness={0.3} metalness={1} />
-        </mesh>
-        <mesh position={[0.05, 0.02, -0.018]}>
-          <boxGeometry args={[0.04, 0.06, 0.006]} />
-          <meshStandardMaterial color="#050505" />
-        </mesh>
-      </group>
-      {/* volet métal brossé (en haut) */}
-      <mesh position={[0.06, 0.31, 0]}>
-        <boxGeometry args={[0.44, 0.3, DISK_T + 0.01]} />
-        <meshStandardMaterial color="#8d9097" metalness={1} roughness={0.38} />
-      </mesh>
-      <mesh position={[0.14, 0.33, DISK_T / 2 + 0.007]}>
-        <boxGeometry args={[0.11, 0.2, 0.004]} />
-        <meshStandardMaterial color="#060607" roughness={0.6} />
-      </mesh>
-      {/* étiquette noire (en bas) */}
-      <mesh position={[0, -0.16, DISK_T / 2 + 0.003]}>
-        <planeGeometry args={[0.76, 0.52]} />
-        <meshStandardMaterial map={label} roughness={0.55} />
-      </mesh>
-      {/* accent néon : onglet de protection */}
-      <mesh position={[-0.38, 0.38, DISK_T / 2 + 0.004]}>
-        <boxGeometry args={[0.05, 0.08, 0.006]} />
-        <meshStandardMaterial color="#000" emissive={disk.color} emissiveIntensity={hovered ? 4 : 2} toneMapped={false} />
-      </mesh>
-      {/* tranche lumineuse */}
-      <mesh position={[DISK_W / 2 + 0.001, -0.1, 0]}>
-        <boxGeometry args={[0.004, 0.5, 0.02]} />
-        <meshStandardMaterial color="#000" emissive={disk.color} emissiveIntensity={hovered ? 3 : 1.2} toneMapped={false} />
-      </mesh>
-      {/* zone de saisie un peu plus large que le disque (hystérésis) */}
-      <mesh visible={false}>
-        <planeGeometry args={[DISK_W + 0.2, DISK_H + 0.2]} />
-      </mesh>
+      ))}
     </group>
   );
-}
-
-function drawLabel(ctx: CanvasRenderingContext2D, d: Disk, i: number, n: number, fonts: boolean) {
-  const W = 640;
-  const H = 440;
-  const sans = fonts ? SANS : "sans-serif";
-  const mono = fonts ? MONO : "monospace";
-  ctx.fillStyle = "#0e0e11";
-  ctx.fillRect(0, 0, W, H);
-  // motif propre au projet : cadran gradué lumineux, aux couleurs du skill
-  const cx = W - 150;
-  const cy = H - 120;
-  const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 210);
-  glow.addColorStop(0, d.color);
-  glow.addColorStop(0.5, `${d.ink}aa`);
-  glow.addColorStop(1, "rgba(14,14,17,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.translate(cx, cy);
-  for (let k = 0; k < 60; k++) {
-    ctx.rotate((Math.PI * 2) / 60);
-    ctx.fillStyle = k % 5 === 0 ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.45)";
-    ctx.fillRect(0, -98, 3, k % 5 === 0 ? 18 : 10);
-  }
-  ctx.restore();
-  ctx.fillStyle = "#fff";
-  ctx.font = `500 64px ${sans}`;
-  const ns = String(n).padStart(2, "0");
-  ctx.fillText(ns, cx - ctx.measureText(ns).width / 2, cy + 22);
-
-  ctx.font = `700 70px ${sans}`;
-  ctx.fillText(d.court, 34, 96);
-  ctx.font = `400 26px ${mono}`;
-  ctx.fillStyle = "rgba(255,255,255,0.5)";
-  ctx.fillText(`${d.skill.toLowerCase()} · {0${i + 1}}`, 36, 140);
-  ctx.fillStyle = "rgba(255,255,255,0.18)";
-  ctx.fillRect(34, 168, W - 68, 2);
-  for (let k = 0; k <= 24; k++) {
-    ctx.fillStyle = k % 6 === 0 ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.3)";
-    ctx.fillRect(36 + k * 12, H - 60 - (k % 6 === 0 ? 22 : 12), 2, k % 6 === 0 ? 22 : 12);
-  }
-  ctx.font = `400 22px ${mono}`;
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
-  ctx.fillText(n > 1 ? d.unit[1] : d.unit[0], 36, H - 26);
 }

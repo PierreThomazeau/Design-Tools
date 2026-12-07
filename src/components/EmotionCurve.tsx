@@ -1,4 +1,4 @@
-/** Courbe d'émotion lissée sur une règle graduée (😡 -2 … 😀 +2). */
+/** Courbe d'émotion lissée sur une règle graduée (-2 à +2). */
 export default function EmotionCurve({ steps, values, compact }: { steps: string[]; values: (number | null)[]; compact?: boolean }) {
   const n = Math.max(steps.length, 1);
   const W = 1000;
@@ -17,28 +17,23 @@ export default function EmotionCurve({ steps, values, compact }: { steps: string
       d += ` C${cx},${qy} ${cx},${py} ${px},${py}`;
     }
   });
-  const id = `emo-${compact ? "c" : "f"}-${n}`;
+  const minY = pts.length ? Math.max(...pts.map((p) => p[1])) : 0;
   return (
     <svg className="emo-curve" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Courbe d'émotion">
-      <defs>
-        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#a6eba0" />
-          <stop offset="0.5" stopColor="#d4e04a" />
-          <stop offset="1" stopColor="#ff7a93" />
-        </linearGradient>
-      </defs>
       {Array.from({ length: 81 }, (_, i) => (
-        <line key={i} x1={(W / 80) * i} x2={(W / 80) * i} y1={H - bottom + 14} y2={H - bottom + (i % 10 === 0 ? 2 : 8)} stroke="rgba(255,255,255,.35)" />
+        <line key={i} x1={(W / 80) * i} x2={(W / 80) * i} y1={H - bottom + 14} y2={H - bottom + (i % 10 === 0 ? 2 : 8)} stroke="var(--ink)" opacity={i % 10 === 0 ? 0.7 : 0.3} />
       ))}
-      <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,.15)" strokeDasharray="2 6" />
-      {d ? <path d={d} pathLength={1} fill="none" stroke={`url(#${id})`} strokeWidth={compact ? 3 : 4} strokeLinecap="round" /> : null}
-      {pts.map(([px, py], i) => (
-        <circle key={i} style={{ ["--i" as string]: i }} cx={px} cy={py} r={compact ? 5 : 7} fill="#0b0b0b" stroke="#fff" strokeWidth="2" />
-      ))}
+      <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--ink)" opacity="0.25" strokeDasharray="2 6" />
+      {d ? <path className="curve" d={d} pathLength={1} fill="none" stroke="var(--ink)" strokeWidth={compact ? 2 : 2.5} /> : null}
+      {pts.map(([px, py], i) => {
+        const r = compact ? 5 : 7;
+        const low = py === minY; // point le plus bas : le moment le plus pénible
+        return <rect key={i} className="pt" style={{ ["--i" as string]: i }} x={px - r} y={py - r} width={r * 2} height={r * 2} fill={low ? "var(--signal)" : "var(--bg-3)"} stroke={low ? "var(--signal)" : "var(--ink)"} strokeWidth="2" />;
+      })}
       {!compact
         ? steps.map((s, i) => (
-            <text key={i} x={x(i)} y={H - 12} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,.6)" fontFamily="Inter Tight, sans-serif">
-              {s.length > 22 ? s.slice(0, 21) + "…" : s}
+            <text key={i} x={x(i)} y={H - 12} textAnchor="middle" fontSize="13" fill="var(--ink-2)" fontFamily="IBM Plex Mono, monospace" letterSpacing="0.06em">
+              {(s.length > 22 ? s.slice(0, 21) + "…" : s).toUpperCase()}
             </text>
           ))
         : null}

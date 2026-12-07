@@ -21,7 +21,7 @@ export default function Page() {
           {all.map((j, k) => (
             <Link key={j.slug} href={`/journeys/${j.slug}`} className="panel">
               <div className="lbl">
-                <span>{`{${pad2(k + 1)}}`}</span>
+                <span>{pad2(k + 1)}</span>
                 <span>{pad2(j.steps.length)} étapes</span>
               </div>
               <h3 style={{ fontSize: 24 }}>{j.scenario || j.titre}</h3>

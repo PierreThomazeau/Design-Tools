@@ -22,17 +22,17 @@ export default function Page() {
           {all.map((p, k) => (
             <Link key={p.slug} href={`/personas/${p.slug}`} className="gcard" style={{ ...g(k % 3 === 0 ? "personas" : k % 3 === 1 ? "journeys" : "ost", "70%", "25%"), minHeight: 340 }}>
               <div className="lbl">
-                <span>{`{${pad2(k + 1)}}`}</span>
+                <span>{pad2(k + 1)}</span>
                 <Solidite v={p.solidite} />
               </div>
               <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
                 <Avatar seed={p.nom} size={64} disk="ost" />
-                <div className="t" style={{ fontSize: 26 }}>
+                <div className="pname">
                   {p.nom}
-                  <span style={{ fontSize: 15 }}>{p.segment}</span>
+                  <span>{p.segment}</span>
                 </div>
               </div>
-              {p.quote ? <div className="quote" style={{ fontSize: 18 }}>« {p.quote.text} »</div> : null}
+              {p.quote ? <div className="quote">« {p.quote.text} »</div> : null}
               <div>
                 <Ticks value={SOL(p.solidite.toLowerCase())} />
                 <div className="ticks-labels">

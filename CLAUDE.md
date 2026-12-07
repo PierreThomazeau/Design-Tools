@@ -59,7 +59,8 @@ Le repo est aussi un site Next.js (`src/`) qui **lit** les markdown de `inbox/` 
 - Le format des fichiers compte : garder les titres `##` des templates (le site s'en sert pour les snapshots, insights, journeys et l'OST).
 - `demo/` contient du contenu **fictif**. Tant qu'une section du vrai repo est vide, le site affiche celle de `demo/` avec un badge « Données fictives » ; dès qu'un vrai fichier existe, il prend le relais. Ne jamais citer `demo/` dans `synthese/`.
 - Code du site : `src/lib/content.ts` (lecture du markdown), `src/components/Scene.tsx` (scène 3D), `src/lib/disks.ts` (les disquettes).
-- Mouvement : tout passe par des ressorts (`src/lib/spring.ts`, amortissement + réponse façon Apple), pas par des durées fixes. Inclinaison 3D des cartes et chiffres qui défilent : `src/components/CardFx.tsx`. Ajouter `?lent=5` à l'URL de l'accueil ralentit la scène pour régler une animation. Toujours prévoir la variante « réduire les animations ».
+- Direction artistique (2026-12-07) : esprit Dieter Rams / Braun. Fond gris chaud, filets fins, Archivo étirée (125 %) en capitales pour les titres, IBM Plex Mono pour les libellés. **Une seule couleur signal, l'orange `#e2561f`, réservée aux états** (actif, sélection, alerte). À éviter : dégradés, lueurs, flous décoratifs, coins très arrondis, émojis, texte marketing.
+- Mouvement : tout passe par des ressorts (`src/lib/spring.ts`, amortissement + réponse façon Apple), pas par des durées fixes. Ajouter `?lent=5` à l'URL de l'accueil ralentit la scène pour régler une animation. Toujours prévoir la variante « réduire les animations ».
 
 ## Process type
 

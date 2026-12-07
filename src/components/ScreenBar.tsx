@@ -6,32 +6,25 @@ import { DISKS } from "@/lib/disks";
 import { BOOT_KEY, EJECT_KEY } from "@/lib/keys";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const EASE = "cubic-bezier(.7,0,.2,1)";
 
 export default function ScreenBar() {
   const path = usePathname();
   const router = useRouter();
   const disk = DISKS.find((d) => path === d.href || path.startsWith(d.href + "/"));
   const tabs = useRef<HTMLDivElement>(null);
+  const shutter = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
 
-  // Allumage cathodique quand on arrive depuis l'ordinateur (disquette insérée)
+  // Arrivée depuis le lecteur : le volet, fermé, remonte et découvre la page
   useLayoutEffect(() => {
     if (!sessionStorage.getItem(BOOT_KEY)) return;
     sessionStorage.removeItem(BOOT_KEY);
-    const screen = document.querySelector<HTMLElement>(".screen");
-    if (!screen || reduced()) return;
-    screen.animate(
-      [
-        { transform: "scale(1.02, 0.004)", filter: "brightness(6)", opacity: 1 },
-        { transform: "scale(1, 0.004)", filter: "brightness(4)", offset: 0.25 },
-        { transform: "scale(1, 1)", filter: "brightness(1.4)", offset: 0.7 },
-        { transform: "scale(1, 1)", filter: "brightness(1)" },
-      ],
-      { duration: 620, easing: "cubic-bezier(.2,.8,.2,1)" },
-    );
+    if (!shutter.current || reduced()) return;
+    shutter.current.animate([{ transform: "translateY(0)" }, { transform: "translateY(-101%)" }], { duration: 640, delay: 80, easing: EASE, fill: "backwards" });
   }, []);
 
-  // Pastille de l'onglet actif : glisse d'un onglet à l'autre
+  // L'onglet actif est un seul bloc qui glisse d'un onglet à l'autre
   useLayoutEffect(() => {
     const el = tabs.current?.querySelector<HTMLElement>('a[aria-current="page"]');
     setPill(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
@@ -45,46 +38,41 @@ export default function ScreenBar() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Éjecter : l'écran s'éteint (il se replie en un trait), puis la disquette ressort de l'ordinateur
+  // Éjecter : le volet descend sur la page, puis la cartouche ressort du lecteur
   const eject = (e: React.MouseEvent) => {
     e.preventDefault();
     if (disk) sessionStorage.setItem(EJECT_KEY, disk.id);
-    const screen = document.querySelector<HTMLElement>(".screen");
-    if (!screen || reduced()) return router.push("/");
+    if (!shutter.current || reduced()) return router.push("/");
     router.prefetch("/");
-    const a = screen.animate(
-      [
-        { transform: "scale(1, 1)", filter: "brightness(1)", offset: 0 },
-        { transform: "scale(1, 0.004)", filter: "brightness(3)", offset: 0.55 },
-        { transform: "scale(0, 0.004)", filter: "brightness(5)", offset: 1 },
-      ],
-      { duration: 420, easing: "cubic-bezier(.6,0,.4,1)", fill: "forwards" },
-    );
+    const a = shutter.current.animate([{ transform: "translateY(-101%)" }, { transform: "translateY(0)" }], { duration: 420, easing: EASE, fill: "forwards" });
     a.onfinish = () => router.push("/");
   };
 
+  const n = disk ? String(DISKS.indexOf(disk) + 1).padStart(2, "0") : "";
   return (
-    <nav className="topbar" aria-label="Navigation">
-      <Link className="pill" href="/" title="Retour à l'ordinateur" onClick={eject}>
-        ⏏ Éjecter
-      </Link>
-      <div className="tabs" ref={tabs}>
-        {pill ? <span className="tab-pill" style={{ transform: `translateX(${pill.x}px)`, width: pill.w }} aria-hidden /> : null}
-        {DISKS.map((d) => (
-          <Link key={d.id} href={d.href} aria-current={d === disk ? "page" : undefined}>
-            <span className="dot" style={{ background: `radial-gradient(${d.color}, ${d.ink})` }} />
-            {d.court}
-          </Link>
-        ))}
-      </div>
-      {disk ? (
-        <span className="disk-chip" key={disk.id}>
-          <span className="mini" style={{ background: `radial-gradient(circle at 50% 35%, ${disk.color}, ${disk.ink})` }} />
-          <span className="pix">{disk.skill}</span>
+    <>
+      <div className="shutter" ref={shutter} aria-hidden />
+      <nav className="topbar" aria-label="Navigation">
+        <Link className="key" href="/" title="Retour au lecteur" onClick={eject}>
+          <span aria-hidden>⏏</span> Éjecter
+        </Link>
+        <div className="tabs" ref={tabs}>
+          {pill ? <span className="tab-pill" style={{ transform: `translateX(${pill.x}px)`, width: pill.w }} aria-hidden /> : null}
+          {DISKS.map((d, i) => (
+            <Link key={d.id} href={d.href} aria-current={d === disk ? "page" : undefined}>
+              <span className="n">{String(i + 1).padStart(2, "0")}</span>
+              {d.court}
+            </Link>
+          ))}
+        </div>
+        <span className="where lab">
+          {disk ? (
+            <>
+              <b>N° {n}</b>&nbsp;// {disk.skill}
+            </>
+          ) : null}
         </span>
-      ) : (
-        <span />
-      )}
-    </nav>
+      </nav>
+    </>
   );
 }

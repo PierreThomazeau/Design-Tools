@@ -75,7 +75,7 @@ export default function Page() {
       {interviewOpps.length ? (
         <>
           <h2 className="sec">
-            Repérées en interview <span className="idx">{`{${pad2(interviewOpps.length)}}`}</span>
+            Repérées en interview <span className="idx">{pad2(interviewOpps.length)}</span>
           </h2>
           <div className="panel">
             <ul className="list">
