@@ -128,8 +128,14 @@ export function Header({ n, title, soft, lede, fictif, children }: { n: string; 
       <div>
         <div className="idx">{`{${n}}`}</div>
         <h1>
-          {title}
-          {soft ? <span className="soft">{soft}</span> : null}
+          <span className="ln">
+            <span>{title}</span>
+          </span>
+          {soft ? (
+            <span className="ln soft">
+              <span>{soft}</span>
+            </span>
+          ) : null}
         </h1>
         {lede ? <p>{lede}</p> : null}
       </div>

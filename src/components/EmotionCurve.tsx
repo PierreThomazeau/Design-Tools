@@ -31,9 +31,9 @@ export default function EmotionCurve({ steps, values, compact }: { steps: string
         <line key={i} x1={(W / 80) * i} x2={(W / 80) * i} y1={H - bottom + 14} y2={H - bottom + (i % 10 === 0 ? 2 : 8)} stroke="rgba(255,255,255,.35)" />
       ))}
       <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,.15)" strokeDasharray="2 6" />
-      {d ? <path d={d} fill="none" stroke={`url(#${id})`} strokeWidth={compact ? 3 : 4} strokeLinecap="round" /> : null}
+      {d ? <path d={d} pathLength={1} fill="none" stroke={`url(#${id})`} strokeWidth={compact ? 3 : 4} strokeLinecap="round" /> : null}
       {pts.map(([px, py], i) => (
-        <circle key={i} cx={px} cy={py} r={compact ? 5 : 7} fill="#0b0b0b" stroke="#fff" strokeWidth="2" />
+        <circle key={i} style={{ ["--i" as string]: i }} cx={px} cy={py} r={compact ? 5 : 7} fill="#0b0b0b" stroke="#fff" strokeWidth="2" />
       ))}
       {!compact
         ? steps.map((s, i) => (
