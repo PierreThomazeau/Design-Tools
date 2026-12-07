@@ -57,7 +57,7 @@ Puis relance Claude Code dans ce dossier et accepte le serveur du projet (`/mcp`
 Le repo est aussi un site Next.js (`src/`) qui **lit** les markdown de `inbox/` et `synthese/` au build : chaque push redéploie une version à jour. Le site ne modifie jamais le contenu.
 
 - Le format des fichiers compte : garder les titres `##` des templates (le site s'en sert pour les snapshots, insights, journeys et l'OST).
-- `demo/` contient du contenu **fictif** pour prévisualiser le site (`npm run demo`). Ne jamais le citer dans `synthese/`.
+- `demo/` contient du contenu **fictif**. Tant qu'une section du vrai repo est vide, le site affiche celle de `demo/` avec un badge « Données fictives » ; dès qu'un vrai fichier existe, il prend le relais. Ne jamais citer `demo/` dans `synthese/`.
 - Code du site : `src/lib/content.ts` (lecture du markdown), `src/components/Scene.tsx` (scène 3D), `src/lib/disks.ts` (les disquettes).
 
 ## Process type

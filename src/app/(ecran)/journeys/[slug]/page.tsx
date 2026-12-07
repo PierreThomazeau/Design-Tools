@@ -1,31 +1,34 @@
 import { notFound } from "next/navigation";
-import { getJourneys, inline } from "@/lib/content";
+import { getJourneys, inline, isFictif } from "@/lib/content";
 import { Header, Source } from "@/components/ui";
 import EmotionCurve from "@/components/EmotionCurve";
 
 export const dynamicParams = false;
 export function generateStaticParams() {
-  const all = getJourneys().map((j) => ({ slug: j.slug }));
-  return all;
+  return getJourneys().map((j) => ({ slug: j.slug }));
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const j = getJourneys().find((x) => x.slug === slug);
   if (!j) notFound();
+  const [, persona, scenario] = /^Customer journey\s*[—-]\s*(.+?)\s*·\s*(.+)$/i.exec(j.titre) ?? [];
   return (
     <>
-      <Header title={j.titre.replace(/^Customer journey\s*[—-]\s*/i, "Journey · ")}>
-        <p className="muted">
-          {j.persona ? <Source slug={j.persona} /> : null}
-          {j.maj ? ` · mis à jour le ${j.maj}` : ""}
-        </p>
+      <Header n="04" title={scenario || j.scenario || j.titre} soft={persona ? `Journey · ${persona}` : "Journey"} fictif={isFictif("journeys")}>
+        {j.persona ? <Source slug={j.persona} /> : null}
+        {j.maj ? <span className="idx">mis à jour le {j.maj}</span> : null}
       </Header>
       {j.steps.length ? (
         <>
-          <h2>COURBE D&apos;ÉMOTION</h2>
-          <EmotionCurve steps={j.steps} values={j.emotions} />
-          <h2>EXPERIENCE MAP</h2>
+          <section className="panel">
+            <div className="lbl">
+              <span>COURBE D&apos;ÉMOTION</span>
+              <span>😡 — 😀</span>
+            </div>
+            <EmotionCurve steps={j.steps} values={j.emotions} />
+          </section>
+          <h2 className="sec">Experience map</h2>
           <div className="jmap">
             <table>
               <thead>
@@ -52,8 +55,8 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
       ) : null}
       {j.secs.map((s) => (
         <section key={s.titre}>
-          <h2>{s.titre.toUpperCase()}</h2>
-          <div dangerouslySetInnerHTML={{ __html: s.html }} />
+          <h2 className="sec">{s.titre}</h2>
+          <div className="prose" dangerouslySetInnerHTML={{ __html: s.html }} />
         </section>
       ))}
     </>

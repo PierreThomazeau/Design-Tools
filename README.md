@@ -28,14 +28,14 @@ Chaque livrable cite ses sources (interview + verbatim exact).
 
 ## Le site
 
-Le repo se lit aussi comme un site : un ordinateur rétro en 3D, et une disquette par skill
+Le repo se lit aussi comme un site : un ordinateur faux rétro en 3D (noir mat), et une disquette par skill
 (Recherche, Synthèse, UX, Stratégie, UI). On insère une disquette, l'écran affiche la vue :
 interview snapshots, insights, personas, customer journeys, opportunity solution tree, inspirations.
 
 ```bash
 npm install
 npm run dev     # lit le vrai contenu du repo
-npm run demo    # lit demo/ (contenu fictif) pour voir le site rempli
+npm run demo    # force demo/ partout (sinon demo/ ne sert qu'aux sections encore vides)
 ```
 
 Déploiement : projet Vercel relié à ce repo, framework Next.js, aucun réglage particulier.

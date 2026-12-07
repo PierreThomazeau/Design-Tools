@@ -46,40 +46,55 @@ export default function Home({ counts, demo }: { counts: Counts; demo: boolean }
         onInsert={insert}
         onLoaded={(id) => router.push(DISKS.find((d) => d.id === id)!.href)}
       />
-      <div className="home-title">
-        <h1>
-          DESIGN
-          <br />
-          TOOLS
-        </h1>
-        <p>Continuous discovery de Pierre. Insère une disquette pour lire la recherche.{demo ? " (démo)" : ""}</p>
+      <div className="home-overlay">
+        <div className="home-top">
+          <span className="brand">
+            <i>
+              <b />
+              <b />
+              <b />
+            </i>
+            Design-Tools
+          </span>
+          <span className="idx">{"{v1.0}"} continuous discovery</span>
+        </div>
+        <div className="home-title">
+          <h1>
+            <span>Design</span>
+            <span>discovery</span>
+            <span className="soft">en disquettes</span>
+          </h1>
+          <p>Chaque skill du process tient sur un disque. Insère-le dans la machine pour lire la recherche.</p>
+        </div>
+        <nav className="home-index" aria-label="Disquettes">
+          {DISKS.map((d, i) => (
+            <Link
+              key={d.id}
+              href={d.href}
+              data-active={hover === d.id}
+              onMouseEnter={() => setHover(d.id)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(d.id)}
+              onBlur={() => setHover(null)}
+              onClick={(e) => {
+                e.preventDefault();
+                insert(d.id);
+              }}
+            >
+              <span className="idx">{`{0${i + 1}}`}</span>
+              <strong>
+                <span className="dot" style={{ background: d.color, color: d.color }} />
+                {d.court}
+              </strong>
+              <em>{String(counts[d.id]).padStart(2, "0")}</em>
+            </Link>
+          ))}
+        </nav>
+        <div className="home-foot">
+          <span>Clique une disquette · touches 1 à {DISKS.length}</span>
+          <span>{demo ? "Mode démo · contenu fictif" : "Lu depuis le repo GitHub à chaque déploiement"}</span>
+        </div>
       </div>
-      <div className="home-hint">
-        clic sur une disquette
-        <br />
-        ou touches 1 à {DISKS.length}
-      </div>
-      <nav className="disk-nav" aria-label="Disquettes">
-        {DISKS.map((d, i) => (
-          <Link
-            key={d.id}
-            href={d.href}
-            data-active={hover === d.id}
-            onMouseEnter={() => setHover(d.id)}
-            onMouseLeave={() => setHover(null)}
-            onFocus={() => setHover(d.id)}
-            onBlur={() => setHover(null)}
-            onClick={(e) => {
-              e.preventDefault();
-              insert(d.id);
-            }}
-          >
-            <i style={{ background: d.color }} />
-            {d.skill === d.court.toUpperCase() ? d.skill : `${d.skill} · ${d.court}`}
-            <kbd>{i + 1}</kbd>
-          </Link>
-        ))}
-      </nav>
     </div>
   );
 }
